@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Broadside — naval strategy game</title>
+<meta name="description" content="Broadside: place your fleet, hunt the enemy's, and sink every ship before yours go down. A free browser naval strategy game.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a1626'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='%2338d6c4' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23ff4d6a'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#07111f; --bg2:#0c1b2e; --panel:#0f2238; --line:#1d3a58; --line2:#2a5179;
+  --text:#e6f0fa; --muted:#8aa3bd; --accent:#38d6c4; --accent2:#5aa9ff;
+  --hit:#ff4d6a; --sunk:#8f1d35; --miss:#6f8aa6; --ship:#93a8bd; --ship2:#6c8299;
+  --ok:#38d6c4; --bad:#ff4d6a; --radius:14px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  background:
+    radial-gradient(1200px 600px at 80% -10%, #12365a55, transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, #0e4a5a44, transparent 60%),
+    var(--bg);
+  color:var(--text);
+  font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1120px;margin:0 auto;padding:18px 16px 40px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:14px}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto}
+.brand svg{width:34px;height:34px}
+h1{font-size:22px;letter-spacing:.14em;text-transform:uppercase;margin:0;font-weight:700}
+.controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+label.ctl{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:13px}
+select,button{font:inherit;color:inherit}
+select{
+  background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 10px;color:var(--text)
+}
+.btn{
+  background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 13px;cursor:pointer;
+  transition:background .15s,border-color .15s,transform .08s
+}
+.btn:hover{border-color:var(--line2);background:#14304d}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#04241f;font-weight:700}
+.btn.primary:hover{background:#5fe6d6}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+
+.status{
+  display:flex;align-items:center;gap:12px;background:var(--bg2);border:1px solid var(--line);
+  border-radius:var(--radius);padding:11px 16px;margin-bottom:16px;min-height:50px
+}
+.status .dot{width:10px;height:10px;border-radius:50%;background:var(--accent);flex:none;box-shadow:0 0 0 4px #38d6c422}
+.status.enemy .dot{background:var(--hit);box-shadow:0 0 0 4px #ff4d6a22;animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.35}}
+#statusText{font-weight:600}
+#logText{color:var(--muted);margin-left:auto;text-align:right;font-size:13.5px}
+
+main{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.panel{background:var(--bg2);border:1px solid var(--line);border-radius:var(--radius);padding:14px;transition:opacity .25s,border-color .25s}
+.panel.active{border-color:var(--line2)}
+.panel.dim{opacity:.5}
+.panel h2{font-size:12.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin:0 0 10px;display:flex;justify-content:space-between;font-weight:600}
+.panel h2 span{color:var(--text)}
+
+.board{
+  display:grid;grid-template-columns:22px repeat(10,1fr);grid-template-rows:22px repeat(10,1fr);
+  gap:3px;aspect-ratio:1;max-width:480px;margin:0 auto;user-select:none
+}
+.lbl{display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.cell{
+  position:relative;border:0;padding:0;border-radius:5px;background:#12304e;cursor:default;
+  transition:background .12s, box-shadow .12s;min-width:0
+}
+.board.fireable .cell.open{cursor:crosshair}
+.board.fireable .cell.open:hover{background:#1d4a75;box-shadow:inset 0 0 0 2px var(--accent)}
+.board.placing .cell{cursor:pointer}
+.cell.ship{background:linear-gradient(180deg,var(--ship),var(--ship2))}
+.cell.ship.hs{border-radius:45% 5px 5px 45%}
+.cell.ship.he{border-radius:5px 45% 45% 5px}
+.cell.ship.vs{border-radius:45% 45% 5px 5px}
+.cell.ship.ve{border-radius:5px 5px 45% 45%}
+.cell.prev-ok{background:#1f6f68;box-shadow:inset 0 0 0 2px var(--ok)}
+.cell.prev-bad{background:#5a2233;box-shadow:inset 0 0 0 2px var(--bad)}
+.cell.miss::after{
+  content:"";position:absolute;inset:36%;border-radius:50%;background:var(--miss);opacity:.85
+}
+.cell.hit{background:#3a1826}
+.cell.ship.hit{background:linear-gradient(180deg,#7a3145,#5a2233)}
+.cell.hit::after{
+  content:"";position:absolute;inset:24%;border-radius:50%;
+  background:radial-gradient(circle at 35% 35%,#ffb3c0,var(--hit) 55%);box-shadow:0 0 10px #ff4d6a99
+}
+.cell.sunk{background:var(--sunk);box-shadow:inset 0 0 0 1px #ff4d6a55}
+.cell.sunk::after{
+  content:"";position:absolute;inset:0;
+  background:
+    linear-gradient(45deg,transparent 44%,#ffd1d9 44%,#ffd1d9 56%,transparent 56%),
+    linear-gradient(-45deg,transparent 44%,#ffd1d9 44%,#ffd1d9 56%,transparent 56%);
+  opacity:.8;transform:scale(.5)
+}
+.cell.reveal{background:#2a4a66;box-shadow:inset 0 0 0 1px var(--ship)}
+.cell.pop{animation:pop .35s ease-out}
+@keyframes pop{0%{transform:scale(.6)}60%{transform:scale(1.15)}100%{transform:scale(1)}}
+.board.shake{animation:shake .3s}
+@keyframes shake{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+
+.fleet{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.shipchip{
+  display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);
+  border-radius:9px;padding:6px 10px;font-size:12.5px;color:var(--text)
+}
+button.shipchip{cursor:pointer}
+button.shipchip:hover{border-color:var(--line2)}
+.shipchip .pips{display:flex;gap:2px}
+.shipchip .pips i{width:9px;height:9px;border-radius:2px;background:var(--ship);display:block}
+.shipchip.selected{border-color:var(--accent);box-shadow:0 0 0 2px #38d6c433}
+.shipchip.placed{opacity:.55}
+.shipchip.sunk{opacity:.6;text-decoration:line-through;color:var(--muted)}
+.shipchip.sunk .pips i{background:var(--hit)}
+
+.placebar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.hint{color:var(--muted);font-size:13px;margin:10px 0 0}
+kbd{background:var(--panel);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;font:12px ui-monospace,Menlo,Consolas,monospace}
+
+.overlay{position:fixed;inset:0;background:#040a13cc;display:none;align-items:center;justify-content:center;padding:20px;z-index:10;backdrop-filter:blur(4px)}
+.overlay.show{display:flex}
+.modal{background:var(--bg2);border:1px solid var(--line2);border-radius:18px;padding:28px 28px 24px;max-width:420px;width:100%;text-align:center;animation:pop .35s ease-out}
+.modal h3{font-size:26px;margin:0 0 6px;letter-spacing:.06em}
+.modal p{color:var(--muted);margin:0 0 18px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:20px}
+.stats div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 6px}
+.stats b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.stats small{color:var(--muted);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase}
+footer{margin-top:22px;color:var(--muted);font-size:12.5px;text-align:center}
+
+@media (max-width:820px){
+  main{grid-template-columns:1fr}
+  #logText{display:none}
+  .board{max-width:min(480px,100%)}
+  h1{font-size:19px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="24" fill="none" stroke="#38d6c4" stroke-width="3"/><circle cx="32" cy="32" r="13" fill="none" stroke="#38d6c4" stroke-width="2" opacity=".55"/><path d="M32 4v12M32 48v12M4 32h12M48 32h12" stroke="#38d6c4" stroke-width="3" stroke-linecap="round"/><circle cx="32" cy="32" r="5" fill="#ff4d6a"/></svg>
+      <h1>Broadside</h1>
+    </div>
+    <div class="controls">
+      <label class="ctl">Opponent
+        <select id="difficulty">
+          <option value="easy">Ensign (easy)</option>
+          <option value="medium" selected>Captain (medium)</option>
+          <option value="hard">Admiral (hard)</option>
+        </select>
+      </label>
+      <label class="ctl">Rules
+        <select id="mode">
+          <option value="classic">Classic: 1 shot per turn</option>
+          <option value="salvo">Salvo: 1 shot per ship afloat</option>
+        </select>
+      </label>
+      <button class="btn" id="soundBtn" aria-pressed="true" title="Toggle sound">Sound on</button>
+      <button class="btn" id="newBtn">New game</button>
+    </div>
+  </header>
+
+  <div class="status" id="status" role="status" aria-live="polite">
+    <span class="dot"></span><span id="statusText"></span><span id="logText"></span>
+  </div>
+
+  <main>
+    <section class="panel" id="playerPanel">
+      <h2>Your waters <span id="playerCount"></span></h2>
+      <div class="board" id="playerBoard" aria-label="Your board"></div>
+      <div class="fleet" id="playerFleet"></div>
+      <div id="placeTools">
+        <div class="placebar">
+          <button class="btn" id="rotateBtn">Rotate (R)</button>
+          <button class="btn" id="randomBtn">Randomize</button>
+          <button class="btn" id="clearBtn">Clear</button>
+          <button class="btn primary" id="startBtn" disabled>Start battle</button>
+        </div>
+        <p class="hint">Pick a ship, then click your grid to place it. Click a placed ship to move it. <kbd>R</kbd> rotates.</p>
+      </div>
+    </section>
+    <section class="panel" id="enemyPanel">
+      <h2>Enemy waters <span id="enemyCount"></span></h2>
+      <div class="board" id="enemyBoard" aria-label="Enemy board"></div>
+      <div class="fleet" id="enemyFleet"></div>
+    </section>
+  </main>
+  <footer>Sink all five enemy ships before yours go down. Arrow keys move between cells, Enter fires.</footer>
+</div>
+
+<div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="endTitle">
+  <div class="modal">
+    <h3 id="endTitle"></h3>
+    <p id="endText"></p>
+    <div class="stats">
+      <div><b id="stAcc">0%</b><small>Accuracy</small></div>
+      <div><b id="stShots">0</b><small>Shots</small></div>
+      <div><b id="stRecord">0–0</b><small>Record</small></div>
+    </div>
+    <button class="btn primary" id="againBtn">Play again</button>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+const N = 10;
+const FLEET = [
+  {id:'carrier',   name:'Carrier',    len:5},
+  {id:'dreadnought',name:'Dreadnought',len:4},
+  {id:'cruiser',   name:'Cruiser',    len:3},
+  {id:'submarine', name:'Submarine',  len:3},
+  {id:'destroyer', name:'Destroyer',  len:2},
+];
+const COLS = 'ABCDEFGHIJ';
+const $ = id => document.getElementById(id);
+const rc = i => [Math.floor(i / N), i % N];
+const coord = i => COLS[i % N] + (Math.floor(i / N) + 1);
+const rand = n => Math.floor(Math.random() * n);
+
+/* ---------- board model ---------- */
+function newBoard(){ return {ships:[], grid:new Array(N*N).fill(-1), shots:new Array(N*N).fill(0)}; } // shots: 0 none, 1 miss, 2 hit, 3 sunk
+function cellsFor(len, r, c, horiz){
+  const out = [];
+  for (let k = 0; k < len; k++){
+    const rr = r + (horiz ? 0 : k), cc = c + (horiz ? k : 0);
+    if (rr < 0 || cc < 0 || rr >= N || cc >= N) return null;
+    out.push(rr * N + cc);
+  }
+  return out;
+}
+function canPlace(board, cells){ return !!cells && cells.every(i => board.grid[i] === -1); }
+function placeShip(board, def, cells, horiz){
+  const idx = board.ships.length;
+  board.ships.push({id:def.id, name:def.name, len:def.len, cells, horiz, hits:0, sunk:false});
+  cells.forEach(i => board.grid[i] = idx);
+}
+function removeShip(board, id){
+  const keep = board.ships.filter(s => s.id !== id);
+  board.ships = []; board.grid.fill(-1);
+  keep.forEach(s => placeShip(board, s, s.cells, s.horiz));
+}
+function randomFleet(board){
+  board.ships = []; board.grid.fill(-1);
+  for (const def of FLEET){
+    for (;;){
+      const horiz = Math.random() < .5;
+      const cells = cellsFor(def.len, rand(N), rand(N), horiz);
+      if (canPlace(board, cells)){ placeShip(board, def, cells, horiz); break; }
+    }
+  }
+}
+function fire(board, i){
+  const s = board.grid[i];
+  if (s === -1){ board.shots[i] = 1; return {result:'miss'}; }
+  const ship = board.ships[s];
+  ship.hits++; board.shots[i] = 2;
+  if (ship.hits === ship.len){
+    ship.sunk = true; ship.cells.forEach(k => board.shots[k] = 3);
+    return {result:'sunk', ship, win: board.ships.every(x => x.sunk)};
+  }
+  return {result:'hit', ship};
+}
+const afloat = b => b.ships.filter(s => !s.sunk).length;
+
+/* ---------- state ---------- */
+let player, enemy, phase, turn, shotsLeft, selected, horiz, aiQueue, shotsFired, shotsHit, timer;
+let soundOn = true, stats = {w:0, l:0};
+try { stats = JSON.parse(localStorage.getItem('broadside-stats')) || stats; } catch (e) {}
+try { soundOn = localStorage.getItem('broadside-sound') !== 'off'; } catch (e) {}
+
+/* ---------- sound ---------- */
+let actx;
+function tone(freq, dur, type = 'sine', when = 0, vol = .08){
+  if (!soundOn) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + when;
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(g).connect(actx.destination); o.start(t); o.stop(t + dur);
+  } catch (e) {}
+}
+const sfx = {
+  place(){ tone(440, .08, 'triangle'); },
+  miss(){ tone(170, .22, 'sine'); },
+  hit(){ tone(520, .12, 'square', 0, .05); tone(260, .2, 'sawtooth', .05, .05); },
+  sunk(){ [440, 330, 220, 110].forEach((f, k) => tone(f, .22, 'sawtooth', k * .11, .06)); },
+  win(){ [392, 523, 659, 784].forEach((f, k) => tone(f, .25, 'triangle', k * .13)); },
+  lose(){ [330, 262, 196, 131].forEach((f, k) => tone(f, .35, 'sine', k * .18)); },
+};
+
+/* ---------- DOM ---------- */
+const boards = {player: $('playerBoard'), enemy: $('enemyBoard')};
+const cellEls = {player: [], enemy: []};
+function buildBoard(who){
+  const el = boards[who]; el.innerHTML = '';
+  el.appendChild(Object.assign(document.createElement('div'), {className:'lbl'}));
+  for (let c = 0; c < N; c++) el.appendChild(Object.assign(document.createElement('div'), {className:'lbl', textContent:COLS[c]}));
+  for (let r = 0; r < N; r++){
+    el.appendChild(Object.assign(document.createElement('div'), {className:'lbl', textContent:r + 1}));
+    for (let c = 0; c < N; c++){
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'cell'; b.dataset.i = r * N + c;
+      b.tabIndex = (r === 0 && c === 0) ? 0 : -1;
+      el.appendChild(b); cellEls[who][r * N + c] = b;
+    }
+  }
+  el.addEventListener('keydown', e => {
+    const t = e.target.closest('.cell'); if (!t) return;
+    const [r, c] = rc(+t.dataset.i);
+    const d = {ArrowUp:[-1,0], ArrowDown:[1,0], ArrowLeft:[0,-1], ArrowRight:[0,1]}[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const nr = Math.max(0, Math.min(N - 1, r + d[0])), nc = Math.max(0, Math.min(N - 1, c + d[1]));
+    const next = cellEls[who][nr * N + nc];
+    t.tabIndex = -1; next.tabIndex = 0; next.focus();
+  });
+}
+
+function render(){
+  for (const who of ['player', 'enemy']){
+    const b = who === 'player' ? player : enemy;
+    const showShips = who === 'player';
+    for (let i = 0; i < N * N; i++){
+      const el = cellEls[who][i], s = b.grid[i], shot = b.shots[i];
+      let cls = 'cell';
+      if (s !== -1 && showShips){
+        const ship = b.ships[s], k = ship.cells.indexOf(i);
+        cls += ' ship';
+        if (k === 0) cls += ship.horiz ? ' hs' : ' vs';
+        if (k === ship.len - 1) cls += ship.horiz ? ' he' : ' ve';
+      }
+      if (s !== -1 && !showShips && phase === 'over' && !shot) cls += ' reveal';
+      if (shot === 1) cls += ' miss'; else if (shot === 2) cls += ' hit'; else if (shot === 3) cls += ' sunk';
+      if (!shot) cls += ' open';
+      if (el.classList.contains('pop')) cls += ' pop';
+      el.className = cls;
+      const state = shot === 1 ? 'miss' : shot === 2 ? 'hit' : shot === 3 ? 'sunk ship' : (showShips && s !== -1 ? b.ships[s].name : 'open water');
+      el.setAttribute('aria-label', coord(i) + ', ' + state);
+    }
+  }
+  boards.player.classList.toggle('placing', phase === 'place');
+  boards.enemy.classList.toggle('fireable', phase === 'battle' && turn === 'player');
+  $('playerPanel').classList.toggle('active', phase === 'place' || turn === 'enemy');
+  $('enemyPanel').classList.toggle('active', phase === 'battle' && turn === 'player');
+  $('enemyPanel').classList.toggle('dim', phase === 'place');
+  $('placeTools').style.display = phase === 'place' ? '' : 'none';
+  $('startBtn').disabled = player.ships.length !== FLEET.length;
+  $('playerCount').textContent = phase === 'place' ? '' : afloat(player) + ' afloat';
+  $('enemyCount').textContent = phase === 'place' ? '' : afloat(enemy) + ' afloat';
+  renderFleet('player'); renderFleet('enemy');
+}
+
+function renderFleet(who){
+  const el = $(who + 'Fleet'), b = who === 'player' ? player : enemy;
+  el.innerHTML = '';
+  for (const def of FLEET){
+    const ship = b.ships.find(s => s.id === def.id);
+    const placing = who === 'player' && phase === 'place';
+    const chip = document.createElement(placing ? 'button' : 'div');
+    chip.className = 'shipchip';
+    if (placing){
+      chip.type = 'button';
+      if (ship) chip.classList.add('placed');
+      if (selected === def.id) chip.classList.add('selected');
+      chip.setAttribute('aria-pressed', selected === def.id);
+      chip.addEventListener('click', () => {
+        if (ship) removeShip(player, def.id);
+        selected = def.id; render(); setStatus();
+      });
+    } else if (ship && ship.sunk) chip.classList.add('sunk');
+    chip.innerHTML = '<span></span><span class="pips">' + '<i></i>'.repeat(def.len) + '</span>';
+    chip.firstChild.textContent = def.name;
+    el.appendChild(chip);
+  }
+}
+
+function setStatus(text, log){
+  const st = $('status');
+  st.classList.toggle('enemy', phase === 'battle' && turn === 'enemy');
+  if (text === undefined){
+    if (phase === 'place'){
+      const def = FLEET.find(d => d.id === selected);
+      text = def ? `Place your ${def.name} (${def.len} cells, ${horiz ? 'horizontal' : 'vertical'})` : 'Fleet ready. Start the battle when you are.';
+    } else if (phase === 'battle'){
+      const extra = $('mode').value === 'salvo' ? ` (${shotsLeft} shot${shotsLeft === 1 ? '' : 's'} left)` : '';
+      text = turn === 'player' ? 'Your turn: pick a target in enemy waters' + extra : 'Enemy is firing…';
+    }
+  }
+  if (text !== undefined) $('statusText').textContent = text;
+  if (log !== undefined) $('logText').textContent = log;
+}
+function pop(who, i){
+  const el = cellEls[who][i];
+  el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+  setTimeout(() => el.classList.remove('pop'), 400);
+}
+
+/* ---------- placement ---------- */
+function anchorCells(i){
+  const def = FLEET.find(d => d.id === selected); if (!def) return null;
+  let [r, c] = rc(i);
+  if (horiz) c = Math.min(c, N - def.len); else r = Math.min(r, N - def.len);
+  return {def, cells: cellsFor(def.len, r, c, horiz)};
+}
+function clearPreview(){ cellEls.player.forEach(el => el.classList.remove('prev-ok', 'prev-bad')); }
+function preview(i){
+  clearPreview();
+  if (phase !== 'place') return;
+  const a = anchorCells(i); if (!a) return;
+  const ok = canPlace(player, a.cells);
+  a.cells.forEach(k => cellEls.player[k].classList.add(ok ? 'prev-ok' : 'prev-bad'));
+}
+let lastHover = -1;
+function onPlayerCell(i){
+  if (phase !== 'place') return;
+  const occupied = player.grid[i];
+  const a = anchorCells(i);
+  if (a && canPlace(player, a.cells)){
+    placeShip(player, a.def, a.cells, horiz); sfx.place();
+    const next = FLEET.find(d => !player.ships.some(s => s.id === d.id));
+    selected = next ? next.id : null;
+  } else if (occupied !== -1){
+    const ship = player.ships[occupied];
+    selected = ship.id; horiz = ship.horiz; removeShip(player, ship.id);
+  } else if (a){
+    boards.player.classList.remove('shake'); void boards.player.offsetWidth; boards.player.classList.add('shake');
+  }
+  render(); setStatus(); if (lastHover >= 0) preview(lastHover);
+}
+function rotate(){ if (phase !== 'place') return; horiz = !horiz; setStatus(); if (lastHover >= 0) preview(lastHover); }
+
+/* ---------- battle ---------- */
+function startBattle(){
+  if (player.ships.length !== FLEET.length) return;
+  phase = 'battle'; turn = 'player'; selected = null; clearPreview();
+  shotsLeft = $('mode').value === 'salvo' ? afloat(player) : 1;
+  render(); setStatus(undefined, 'Battle stations.');
+  const first = cellEls.enemy.find(el => el.tabIndex === 0); if (first) first.focus({preventScroll:true});
+}
+function describe(who, i, res){
+  const subj = who === 'player' ? 'You' : 'Enemy';
+  if (res.result === 'miss') return `${subj} fired at ${coord(i)}: miss.`;
+  if (res.result === 'hit') return `${subj} fired at ${coord(i)}: hit!`;
+  return who === 'player' ? `You sank the enemy ${res.ship.name}!` : `The enemy sank your ${res.ship.name}.`;
+}
+function onEnemyCell(i){
+  if (phase !== 'battle' || turn !== 'player' || enemy.shots[i]) return;
+  const res = fire(enemy, i);
+  shotsFired++; if (res.result !== 'miss') shotsHit++;
+  sfx[res.result](); pop('enemy', i);
+  if (res.win) return endGame(true, describe('player', i, res));
+  shotsLeft--;
+  if (shotsLeft <= 0){
+    turn = 'enemy'; shotsLeft = $('mode').value === 'salvo' ? afloat(enemy) : 1;
+    render(); setStatus(undefined, describe('player', i, res));
+    timer = setTimeout(enemyShot, 750);
+  } else { render(); setStatus(undefined, describe('player', i, res)); }
+}
+function enemyShot(){
+  if (phase !== 'battle' || turn !== 'enemy') return;
+  const i = aiPick();
+  const res = fire(player, i);
+  aiLearn(i, res);
+  sfx[res.result](); pop('player', i);
+  if (res.win) return endGame(false, describe('enemy', i, res));
+  shotsLeft--;
+  if (shotsLeft <= 0){
+    turn = 'player'; shotsLeft = $('mode').value === 'salvo' ? afloat(player) : 1;
+    render(); setStatus(undefined, describe('enemy', i, res));
+  } else { render(); setStatus(undefined, describe('enemy', i, res)); timer = setTimeout(enemyShot, 600); }
+}
+function endGame(won, log){
+  phase = 'over'; turn = null;
+  if (won) stats.w++; else stats.l++;
+  try { localStorage.setItem('broadside-stats', JSON.stringify(stats)); } catch (e) {}
+  render(); setStatus(won ? 'Victory. The enemy fleet is on the seabed.' : 'Defeat. Your fleet has been sunk.', log);
+  (won ? sfx.win : sfx.lose)();
+  $('endTitle').textContent = won ? 'Victory' : 'Defeat';
+  $('endText').textContent = won ? 'You sank the entire enemy fleet.' : 'The enemy sank your last ship. Their remaining ships are now shown.';
+  $('stAcc').textContent = (shotsFired ? Math.round(100 * shotsHit / shotsFired) : 0) + '%';
+  $('stShots').textContent = shotsFired;
+  $('stRecord').textContent = stats.w + '–' + stats.l;
+  setTimeout(() => { $('overlay').classList.add('show'); $('againBtn').focus(); }, 700);
+}
+
+/* ---------- AI ---------- */
+function neighbors(i){
+  const [r, c] = rc(i), out = [];
+  if (r > 0) out.push(i - N); if (r < N - 1) out.push(i + N);
+  if (c > 0) out.push(i - 1); if (c < N - 1) out.push(i + 1);
+  return out;
+}
+const openCells = () => player.shots.map((v, i) => v ? -1 : i).filter(i => i >= 0);
+function aiPick(){
+  const diff = $('difficulty').value;
+  if (diff === 'hard') return aiDensity();
+  const open = openCells();
+  if (diff === 'easy'){
+    const near = open.filter(i => neighbors(i).some(k => player.shots[k] === 2));
+    if (near.length && Math.random() < .5) return near[rand(near.length)];
+    return open[rand(open.length)];
+  }
+  // medium: finish off wounded ships, otherwise hunt on a checkerboard
+  aiQueue = aiQueue.filter(i => !player.shots[i]);
+  if (aiQueue.length){
+    // prefer cells that extend a line of two or more hits
+    const inLine = aiQueue.filter(i => {
+      const [r, c] = rc(i);
+      const h = k => k >= 0 && k < N * N && player.shots[k] === 2;
+      return (c > 1 && h(i - 1) && h(i - 2)) || (c < N - 2 && h(i + 1) && h(i + 2)) ||
+             (r > 1 && h(i - N) && h(i - 2 * N)) || (r < N - 2 && h(i + N) && h(i + 2 * N));
+    });
+    const pool = inLine.length ? inLine : aiQueue;
+    return pool[rand(pool.length)];
+  }
+  const parity = open.filter(i => { const [r, c] = rc(i); return (r + c) % 2 === 0; });
+  const pool = parity.length ? parity : open;
+  return pool[rand(pool.length)];
+}
+function aiLearn(i, res){
+  if (res.result === 'hit') neighbors(i).forEach(k => { if (!player.shots[k] && !aiQueue.includes(k)) aiQueue.push(k); });
+  if (res.result === 'sunk'){
+    aiQueue = [];
+    player.shots.forEach((v, k) => { if (v === 2) neighbors(k).forEach(n => { if (!player.shots[n] && !aiQueue.includes(n)) aiQueue.push(n); }); });
+  }
+}
+function aiDensity(){
+  // count every way the surviving ships could still be lying, weighted toward known hits
+  const w = new Float64Array(N * N);
+  const anyHit = player.shots.includes(2);
+  for (const ship of player.ships){
+    if (ship.sunk) continue;
+    for (let h = 0; h < 2; h++) for (let r = 0; r < N; r++) for (let c = 0; c < N; c++){
+      const cells = cellsFor(ship.len, r, c, !!h);
+      if (!cells || cells.some(k => player.shots[k] === 1 || player.shots[k] === 3)) continue;
+      const hits = cells.filter(k => player.shots[k] === 2).length;
+      if (anyHit && !hits) continue;
+      const weight = hits ? Math.pow(40, hits) : 1;
+      cells.forEach(k => { if (!player.shots[k]) w[k] += weight; });
+    }
+  }
+  let best = -1, pool = [];
+  for (let i = 0; i < N * N; i++){
+    if (player.shots[i]) continue;
+    if (w[i] > best){ best = w[i]; pool = [i]; } else if (w[i] === best) pool.push(i);
+  }
+  return pool[rand(pool.length)];
+}
+
+/* ---------- wiring ---------- */
+function newGame(){
+  clearTimeout(timer);
+  player = newBoard(); enemy = newBoard(); randomFleet(enemy);
+  phase = 'place'; turn = null; selected = FLEET[0].id; horiz = true; aiQueue = [];
+  shotsFired = 0; shotsHit = 0; shotsLeft = 1;
+  $('overlay').classList.remove('show');
+  render(); setStatus(undefined, '');
+}
+buildBoard('player'); buildBoard('enemy');
+boards.player.addEventListener('click', e => { const t = e.target.closest('.cell'); if (t) onPlayerCell(+t.dataset.i); });
+boards.player.addEventListener('mouseover', e => { const t = e.target.closest('.cell'); if (t){ lastHover = +t.dataset.i; preview(lastHover); } });
+boards.player.addEventListener('focusin', e => { const t = e.target.closest('.cell'); if (t){ lastHover = +t.dataset.i; preview(lastHover); } });
+boards.player.addEventListener('mouseleave', () => { lastHover = -1; clearPreview(); });
+boards.enemy.addEventListener('click', e => { const t = e.target.closest('.cell'); if (t) onEnemyCell(+t.dataset.i); });
+$('rotateBtn').addEventListener('click', rotate);
+$('randomBtn').addEventListener('click', () => { if (phase !== 'place') return; randomFleet(player); selected = null; sfx.place(); clearPreview(); render(); setStatus(); });
+$('clearBtn').addEventListener('click', () => { if (phase !== 'place') return; player = newBoard(); selected = FLEET[0].id; clearPreview(); render(); setStatus(); });
+$('startBtn').addEventListener('click', startBattle);
+$('newBtn').addEventListener('click', newGame);
+$('againBtn').addEventListener('click', newGame);
+$('mode').addEventListener('change', () => { if (phase === 'battle') newGame(); });
+function paintSound(){ $('soundBtn').textContent = soundOn ? 'Sound on' : 'Sound off'; $('soundBtn').setAttribute('aria-pressed', soundOn); }
+$('soundBtn').addEventListener('click', () => { soundOn = !soundOn; try { localStorage.setItem('broadside-sound', soundOn ? 'on' : 'off'); } catch (e) {} paintSound(); });
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT') return;
+  if (e.key === 'r' || e.key === 'R') rotate();
+  if (e.key === 'Escape' && phase === 'over') $('overlay').classList.remove('show');
+});
+paintSound(); newGame();
+})();
+</script>
+</body>
+</html>
