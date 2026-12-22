@@ -13,7 +13,17 @@ A 3D naval battle for the browser, fought beyond the horizon. You see your own f
 - **Radar scan.** Miss 5 times in a row and one occupied enemy square is revealed.
 - **Sinking.** A ship at zero health breaks in two at the hit, burns and goes down. Submarines fire torpedoes; you see their wakes.
 
-Solo play has three computer opponents (Ensign, Captain, Admiral) that hunt by contact, chase ships that slip away and manoeuvre under fire. Online play is two players sharing a 4-letter room code or invite link.
+Solo play has three computer opponents (Ensign, Captain, Admiral) that hunt by contact, chase ships that slip away and manoeuvre under fire.
+
+## Online: 2 to 4 captains
+
+One player hosts and shares the 4-letter room code or invite link; up to three more join. Everyone places a fleet and presses Ready, then the host starts.
+
+- **Turns** go round the table, one captain at a time.
+- **Free-for-all:** on your turn, pick which opponent's waters to fire into using the tabs above the radar. A captain whose fleet is sunk is out; the last fleet afloat wins.
+- **Teams:** the host can switch to teams (seats 1 and 3 against seats 2 and 4). You cannot fire on an ally, the sides alternate turns, and a side wins when every opposing fleet is gone.
+- Results of every shot are public, so hits by other captains also appear on your radar.
+- A captain who loses contact for 30 seconds is removed by the host so the game can continue.
 
 ## Devices
 
@@ -25,7 +35,7 @@ Press **Photo** (or `P`) to hide the interface and orbit the camera freely. **Sa
 
 ## How online play works
 
-Both players connect to free public MQTT brokers over WebSocket and meet on a topic named after the room code (`net.js`). Each fleet stays on its owner's device; an attack is sent to the opponent, who replies with the result. There is no server to run. The brokers are public, so treat room codes as casual, not private.
+All players connect to free public MQTT brokers over WebSocket and meet on a topic named after the room code (`net.js`). Each fleet stays on its owner's device. An attack is sent to its target, who publishes one numbered result record; every device applies the records in order, so all of them agree on whose turn it is. There is no server to run. The brokers are public, so treat room codes as casual, not private.
 
 ## Code
 

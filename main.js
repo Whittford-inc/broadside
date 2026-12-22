@@ -90,8 +90,12 @@ let shotsFired = 0, shotsHit = 0, hover = -1, lastLog = '', photo = false;
 let speed = 1, soundOn = true, stats = { w: 0, l: 0 };
 try { stats = JSON.parse(localStorage.getItem('broadside-stats')) || stats; } catch (e) {}
 try { soundOn = localStorage.getItem('broadside-sound') !== 'off'; } catch (e) {}
-const net = { on: false, role: null, code: '', relay: null, id: '', peerId: null, gen: 0, first: 'host',
-  meReady: false, peerReady: false, lastSeen: 0, peerLost: false, myN: 0, peerN: 0, pending: null, results: new Map(), joinT0: 0 };
+let foes = [], tgt = 0, foeName = 'Enemy';
+const mkFoe = (id, name) => ({ id, name, marks: new Map(), sunk: new Set(), out: false });
+function selectFoe(k){ tgt = k; marks = foes[k].marks; foeSunk = foes[k].sunk; }
+const foeById = id => foes.find(f => f.id === id);
+const net = { on: false, role: null, code: '', relay: null, id: '', hostId: null, gen: 0, players: [], started: false, order: [], meReady: false,
+  ready: new Map(), seen: new Map(), acc: 0, hist: new Map(), future: new Map(), mine: new Map(), pending: null, queue: [], busy: false, joinT0: 0, L: null, spectator: false, myTurnSeq: -1 };
 
 /* =====================================================================
    Sound: synthesized, with a generated reverb so the guns carry across water
@@ -345,17 +349,17 @@ const dyn = new THREE.Group(); scene.add(dyn);
 
 /* ---------- ships ---------- */
 let shipObjs = { player: {}, enemy: {} };
-function shipObj(who, id){
-  let o = shipObjs[who][id];
+function shipObj(who, id, key = id){
+  let o = shipObjs[who][key];
   if (!o){
     const outer = new THREE.Group(), rig = new THREE.Group(), inner = shipModel(id);
     rig.add(inner); outer.add(rig); outer.visible = false; dyn.add(outer);
-    o = shipObjs[who][id] = { who, outer, rig, inner, id, L: DIMS[id][0], B: DIMS[id][1], ud: inner.userData, halves: null, brokeAt: 0, breakX: 0, dir: Math.random() < .5 ? -1 : 1, fires: [] };
+    o = shipObjs[who][key] = { who, outer, rig, inner, id, L: DIMS[id][0], B: DIMS[id][1], ud: inner.userData, halves: null, brokeAt: 0, breakX: 0, dir: Math.random() < .5 ? -1 : 1, fires: [] };
   }
   return o;
 }
-function showShip(who, ship){
-  const o = shipObj(who, ship.id), a = cellPos(who, ship.cells[0]), z = cellPos(who, ship.cells[ship.len - 1]);
+function showShip(who, ship, key){
+  const o = shipObj(who, ship.id, key), a = cellPos(who, ship.cells[0]), z = cellPos(who, ship.cells[ship.len - 1]);
   o.outer.position.copy(a.add(z).multiplyScalar(.5));
   o.outer.rotation.y = ship.horiz ? 0 : Math.PI / 2; // vertical ships point their bows at the enemy
   o.outer.visible = true; return o;
@@ -584,7 +588,8 @@ addEventListener('deviceorientation', e => { if (e.gamma == null) return; par.tx
 const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3();
 const clock = new THREE.Clock();
 let time = 0;
-function render(){ if (composer) composer.render(); else renderer.render(scene, camera); }
+const NORENDER = new URLSearchParams(location.search).has('norender'); // logic-only runs for automated tests
+function render(){ if (NORENDER) return; if (composer) composer.render(); else renderer.render(scene, camera); }
 function frame(){
   const raw = Math.min(clock.getDelta(), .1), dt = raw * (window.__bsRate || 1), gdt = photo ? 0 : dt * speed;
   time += dt; waveClock.value = time;
@@ -668,7 +673,7 @@ function buildGrid(el, list, onClick, onHover){
 }
 const placing = () => phase === 'place' && !net.meReady;
 const moving = () => phase === 'battle' && turn === 'player' && !locked && act === 'move';
-const canAim = () => phase === 'battle' && turn === 'player' && !locked && act !== 'move';
+const canAim = () => phase === 'battle' && turn === 'player' && !locked && act !== 'move' && !foes[tgt].out && !foes[tgt].ally;
 function refresh(){
   // your fleet: health bars and the chart of your own waters
   const hpEl = $('health'); hpEl.innerHTML = '';
@@ -701,6 +706,12 @@ function refresh(){
     el.className = cls; el.style.setProperty('--o', o);
     el.setAttribute('aria-label', coord(i) + (m ? ', ' + ({ hit: 'contact', scan: 'radar contact', miss: 'no contact', sunk: 'ship sunk here' })[m.k] : ''));
   }
+  const tabs = $('foeTabs'); tabs.innerHTML = ''; tabs.style.display = foes.length > 1 ? 'flex' : 'none';
+  foes.forEach((f, k) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = f.name + (f.out ? ' (out)' : f.ally ? ' (ally)' : '');
+    b.setAttribute('aria-pressed', k === tgt); b.disabled = f.out; b.addEventListener('click', () => { selectFoe(k); refresh(); }); tabs.appendChild(b);
+  });
+  $('radarName').textContent = foes.length > 1 ? 'Radar: ' + foes[tgt].name : 'Radar';
   $('radar').classList.toggle('live', canAim());
   $('enemyCount').textContent = phase === 'battle' || phase === 'over' ? (FLEET.length - foeSunk.size) + ' afloat' : '';
   $('foe').innerHTML = FLEET.map(d => `<span class="${foeSunk.has(d.id) ? 'sunk' : ''}">${d.name}</span>`).join('');
@@ -724,8 +735,9 @@ function refresh(){
   const p = phase === 'place';
   $('randomBtn').style.display = $('clearBtn').style.display = $('startBtn').style.display = p ? '' : 'none';
   $('cancelBtn').style.display = p ? 'none' : '';
-  $('startBtn').disabled = player.ships.length !== FLEET.length || net.meReady;
-  $('startBtn').textContent = net.on ? (net.meReady ? 'Ready' : 'Ready for battle') : 'Start battle';
+  const hosting = net.on && net.role === 'host';
+  $('startBtn').disabled = player.ships.length !== FLEET.length || (hosting ? !canHostStart() : net.meReady);
+  $('startBtn').textContent = !net.on ? 'Start battle' : hosting ? `Start battle (${net.players.length} captain${net.players.length === 1 ? '' : 's'})` : net.meReady ? 'Ready' : 'Ready for battle';
   ['rotateBtn', 'randomBtn', 'clearBtn'].forEach(id => $(id).disabled = net.meReady);
   $('placeHint').textContent = p ? 'Pick a ship, then click the sea grid to place it. Click a placed ship to move it.' : `Choose a ship, then a new position within ${MOVE_RANGE} squares. Moving uses your turn.`;
   for (const def of FLEET){
@@ -734,10 +746,11 @@ function refresh(){
   }
   gridGroup.visible = showPlace;
   $('difficulty').style.display = net.on ? 'none' : '';
+  $('teamMode').style.display = net.on ? '' : 'none'; $('teamMode').disabled = net.role !== 'host' || phase !== 'place';
   $('mode').disabled = net.on && (net.role !== 'host' || phase !== 'place');
   $('roomChip').style.display = net.on ? 'flex' : 'none'; $('roomCode').textContent = net.code;
-  $('copyBtn').style.display = net.on && !net.peerId ? '' : 'none';
-  $('againBtn').textContent = net.on ? 'Rematch' : 'Play again';
+  $('copyBtn').style.display = net.on && !net.started ? '' : 'none';
+  $('againBtn').textContent = !net.on ? 'Play again' : net.role === 'host' ? 'Rematch' : 'The host starts the rematch'; $('againBtn').disabled = net.on && net.role !== 'host';
   status(); drawHover();
 }
 function status(){
@@ -746,21 +759,23 @@ function status(){
   if (phase === 'menu') text = 'Welcome aboard.';
   else if (phase === 'place'){
     const def = FLEET.find(d => d.id === selected);
+    const n = net.players.length, here = `Room ${net.code}: ${n} of 4 captains aboard. `;
     if (net.on && !net.relay.connected()) text = 'Connecting to the relay…';
-    else if (net.on && !net.peerId) text = `Room ${net.code}: waiting for a friend to join. You can place your fleet meanwhile.`;
-    else if (net.meReady) text = net.peerReady ? 'Starting…' : 'Fleet ready. Waiting for your opponent to finish placing.';
+    else if (net.on && net.role === 'host' && n < 2) text = here + 'Share the code. You need at least 2 to start, and can place your fleet meanwhile.';
+    else if (net.on && net.role === 'host' && !def) text = here + (canHostStart() ? 'Everyone is ready. Start when you like.' : 'Waiting for the others to place their fleets.');
+    else if (net.meReady) text = here + 'Fleet ready. Waiting for the host to start.';
     else if (def) text = `Place your ${def.name} (${def.len} squares, ${horiz ? 'east-west' : 'north-south'})`;
     else text = net.on ? 'Fleet placed. Press Ready for battle.' : 'Fleet placed. Start the battle when you are ready.';
-    if (net.on && net.peerId && net.peerReady && !net.meReady) text += ' Your opponent is ready.';
   } else if (phase === 'battle'){
     const extra = $('mode').value === 'salvo' && act !== 'move' ? ` (${shotsLeft} shot${shotsLeft === 1 ? '' : 's'} left)` : '';
     if (turn === 'player'){
       if (locked) text = 'Awaiting report…';
       else if (act === 'move'){ const def = FLEET.find(d => d.id === selected); text = def ? `Move your ${def.name}: choose its new position` : 'Choose a ship to move'; }
       else text = (act === 'air' ? 'Air strike: choose the square to bomb' : 'Your turn: choose a square on the radar') + extra;
-    } else text = `${foe} has the initiative…`;
-  } else if (phase === 'over') text = $('endTitle').textContent === 'Victory' ? 'Victory. The enemy fleet is on the seabed.' : 'Defeat. Your fleet has been sunk.';
-  if (net.on && net.peerLost && phase !== 'menu') text = 'Opponent disconnected. Waiting for them to return…';
+    } else text = net.on && net.L ? (net.spectator ? 'Your fleet is gone. ' : '') + `${nameOf(actor())} has the initiative…` : `${foe} has the initiative…`;
+  } else if (phase === 'over' && net.on && net.L && net.L.over && !net.L.over.includes(net.id)) text = `${winNames()} the battle.`;
+  else if (phase === 'over') text = $('endTitle').textContent === 'Victory' ? 'Victory. The enemy fleet is on the seabed.' : 'Defeat. Your fleet has been sunk.';
+  if (net.on && net.role === 'guest' && net.hostId && Date.now() - (net.seen.get(net.hostId) || Date.now()) > 13000 && phase !== 'menu') text = 'Lost contact with the host. Waiting for them to return…';
   $('statusText').textContent = text; $('logText').textContent = lastLog;
   $('status').classList.toggle('enemy', phase === 'battle' && turn === 'enemy');
 }
@@ -858,12 +873,12 @@ function resetRound(){
   tasks = []; shells = []; torps = []; flights = []; emitters = []; smoke.clear(); flame.clear();
   dyn.clear(); shipObjs = { player: {}, enemy: {} };
   player = newBoard(); enemy = newBoard(); if (!net.on) randomFleet(enemy);
+  foeName = 'Enemy';
   phase = 'place'; turn = null; locked = true; act = 'fire'; selected = FLEET[0].id; horiz = true;
   turnNo = 0; foeTurnNo = 0; air = AIR_STRIKES; foeAir = AIR_STRIKES; streak = { me: 0, foe: 0 };
-  marks = new Map(); inc = new Map(); foeSunk = new Set();
+  inc = new Map(); netRound(); syncFoes();
   ai = { contacts: [], search: [], missAt: new Array(N * N).fill(-99) };
   shotsFired = 0; shotsHit = 0; shotsLeft = 1; hover = -1; lastLog = '';
-  Object.assign(net, { meReady: false, peerReady: false, myN: 0, peerN: 0, pending: null, results: new Map() });
   $('overlay').classList.remove('show'); $('endTitle').textContent = ''; document.body.classList.remove('cine');
   setView('fleet', 2.4); refresh();
 }
@@ -891,7 +906,8 @@ function onStart(){
   if (phase !== 'place' || player.ships.length !== FLEET.length) return;
   audio();
   if (!net.on) return beginBattle('player');
-  net.meReady = true; selected = null; ping(); refresh(); maybeStart();
+  if (net.role === 'host') return hostStart();
+  net.meReady = true; selected = null; tick(); refresh();
 }
 // the defending side resolves an attack on its own board
 function defend(b, i, kind, who, stamp){
@@ -931,46 +947,39 @@ function attack(i, kind){
     log(`Salvo fired at ${coord(i)}.`);
   }
   if (net.on){
-    net.pending = { i, k: kind, n: ++net.myN, arrived: false, res: null, sentAt: Date.now() };
-    send({ t: 'act', n: net.pending.n, k: kind, i });
+    net.pending = { n: net.acc, k: kind, to: foes[tgt].id, i, arrived: false, run: null, sentAt: Date.now() }; sendAct();
   }
   after(wait, () => {
-    if (net.on){ if (net.pending){ net.pending.arrived = true; tryResolve(); } }
+    if (net.on){ const p = net.pending; if (p){ p.arrived = true; if (p.run) p.run(); } }
     else report(i, kind, defend(enemy, i, kind, 'me', foeTurnNo));
   });
   refresh();
 }
-function tryResolve(){
-  const p = net.pending; if (!p || !p.arrived || !p.res) return;
-  net.pending = null;
-  if (p.k === 'pass') return startTurn('enemy');
-  report(p.i, p.k, p.res);
-}
 function blip(i){ const el = radarEls[i]; el.classList.remove('ping'); void el.offsetWidth; el.classList.add('ping'); setTimeout(() => el.classList.remove('ping'), 2700); }
-function report(i, kind, o){
+function report(i, kind, o, f = foes[tgt], then = null){
   shotsFired++;
   const what = kind === 'bomb' ? 'Bombs' : 'Shells';
-  if (o.r === 'miss'){ marks.set(i, { k: 'miss', t: turnNo }); sfx.blank(); log(`${what} at ${coord(i)}: no contact.`); }
+  if (o.r === 'miss'){ f.marks.set(i, { k: 'miss', t: turnNo }); sfx.blank(); log(`${what} at ${coord(i)}: no contact.`); }
   else {
     shotsHit++; sfx.ping(); blip(i);
     const far = cellPos('enemy', i, 14); glow(far, 90, .9); glow(far, 150, 1.6, 1.2, .5, .2); // a glow on the horizon
     after(1.6, () => boom(.1, 220, 2));
-    if (o.r === 'hit'){ marks.set(i, { k: 'hit', t: turnNo }); log(`${what} at ${coord(i)}: radar shows a hit${kind === 'bomb' ? ', double damage' : ''}.`); }
+    if (o.r === 'hit'){ f.marks.set(i, { k: 'hit', t: turnNo }); log(`${what} at ${coord(i)}: radar shows a hit${kind === 'bomb' ? ', double damage' : ''}.`); }
   }
   if (Number.isInteger(o.scan) && o.scan >= 0 && o.scan < N * N){
-    marks.set(o.scan, { k: 'scan', t: turnNo }); blip(o.scan); after(.5, () => sfx.scan());
+    f.marks.set(o.scan, { k: 'scan', t: turnNo }); blip(o.scan); after(.5, () => sfx.scan());
     lastLog += ` Radar sweep found a contact at ${coord(o.scan)}.`;
   }
-  const next = () => {
+  const next = then || (() => {
     if (o.win) return endGame(true);
     if (kind === 'bomb' || --shotsLeft <= 0) startTurn('enemy'); else { locked = false; refresh(); }
-  };
+  });
   if (o.r === 'sunk' && o.ship){
     const def = FLEET.find(d => d.id === o.ship.id) || FLEET[0];
     let cells = Array.isArray(o.ship.cells) ? o.ship.cells.filter(k => Number.isInteger(k) && k >= 0 && k < N * N) : []; if (!cells.length) cells = [i];
-    foeSunk.add(def.id); cells.forEach(k => marks.set(k, { k: 'sunk', t: turnNo }));
-    log(`Enemy ${def.name} destroyed.`); refresh();
-    const obj = showShip('enemy', { id: def.id, len: cells.length, cells, horiz: !!o.ship.horiz });
+    f.sunk.add(def.id); cells.forEach(k => f.marks.set(k, { k: 'sunk', t: turnNo }));
+    log(`${f.id === 'ai' ? 'Enemy' : f.name + "'s"} ${def.name} destroyed.`); refresh();
+    const obj = showShip('enemy', { id: def.id, len: cells.length, cells, horiz: !!o.ship.horiz }, f.id + ':' + def.id);
     return sinkShip(obj, cells.indexOf(i) < 0 ? 0 : (cells.indexOf(i) - (cells.length - 1) / 2) * CELL * (o.ship.horiz ? 1 : -1), next);
   }
   refresh(); after(.9, next);
@@ -1010,14 +1019,14 @@ function impact(i, kind, o, done){
   const big = kind === 'shell' ? 1 : 1.7, p = cellPos('player', i, 0), res = o.ref;
   inc.set(i, { k: o.r === 'miss' ? 'miss' : 'hit', t: turnNo });
   if (o.r === 'miss'){
-    splash(p, big); sfx.splash(); log(`${net.on ? 'Opponent' : 'Enemy'} ${kind === 'bomb' ? 'bombs' : kind === 'torp' ? 'torpedo' : 'shells'} fell at ${coord(i)}: miss.`);
+    splash(p, big); sfx.splash(); log(`${foeName} ${kind === 'bomb' ? 'bombs' : kind === 'torp' ? 'torpedo' : 'shells'} fell at ${coord(i)}: miss.`);
     if (Number.isInteger(o.scan)) lastLog += ' Their radar has a fix on one of your ships.';
     refresh(); return after(.8, done);
   }
   const obj = shipObj('player', res.ship.id), hit = p.clone().setY(obj.rig.position.y + obj.ud.deck + 1);
   explode(hit, 1.1 * big); if (kind === 'torp') splash(p, 1.5);
   cam.shake = Math.max(cam.shake, kind === 'shell' ? .7 : 1); const v = $('vignette'); v.classList.add('on'); setTimeout(() => v.classList.remove('on'), 140);
-  if (o.r === 'hit'){ sfx.hit(); log(`Your ${res.ship.name} is hit at ${coord(i)}${kind === 'bomb' ? ' by bombs, double damage' : ''}. Move her or she will be hit again.`); refresh(); return after(1, done); }
+  if (o.r === 'hit'){ sfx.hit(); log(`${net.on ? foeName + ' hit your ' + res.ship.name : 'Your ' + res.ship.name + ' is hit'} at ${coord(i)}${kind === 'bomb' ? ' with bombs, double damage' : ''}. Move her or she will be hit again.`); refresh(); return after(1, done); }
   log(`Your ${res.ship.name} has been sunk.`);
   const cells = res.ship.cells, lx = (cells.indexOf(i) - (cells.length - 1) / 2) * CELL * (res.ship.horiz ? 1 : -1);
   for (const e of obj.fires) e.ttl = 0; obj.fires = [];
@@ -1042,8 +1051,7 @@ function doMove(ship, cells){
   locked = true; act = 'fire'; selected = null; hover = -1; log(`${ship.name} under way to ${coord(cells[0])}.`);
   refresh(); setView('battle', 1.6);
   if (net.on){
-    net.pending = { i: 0, k: 'pass', n: ++net.myN, arrived: true, res: null, sentAt: Date.now() };
-    send({ t: 'act', n: net.pending.n, k: 'pass', i: 0 });
+    const rec = { t: 'res', n: net.acc, a: net.id, d: null, k: 'pass', i: 0, r: 'pass' }; accept(rec); send(rec);
   } else after(1.4, () => startTurn('enemy'));
 }
 
@@ -1101,80 +1109,258 @@ function aiAct(){
 }
 
 /* =====================================================================
-   Online play: two players, one room code. Each fleet stays on its owner's device.
+   Online play: 2 to 4 captains in one room, free-for-all, one turn at a time.
+   Every fleet stays on its owner's device. Each completed action is one numbered
+   public record, written by the defender (or by the mover for a manoeuvre), and
+   every device applies the records in order, so all of them agree whose turn it is.
    ===================================================================== */
-const send = obj => net.relay && net.relay.send({ ...obj, g: net.gen, first: net.first, mode: $('mode').value });
-const ping = () => send({ t: 'ping', ready: net.meReady });
+const send = obj => net.relay && net.relay.send({ ...obj, g: net.gen });
+const nameOf = id => id === net.id ? 'You' : (foeById(id) || { name: 'A captain' }).name;
+const inRoom = () => net.players.some(p => p.id === net.id);
+const actor = () => net.order[net.L.idx];
+// teams: odd seats against even seats. In a free-for-all every captain is their own side.
+const teamsOn = () => net.on && $('teamMode').value === 'teams';
+const teamOf = id => { const p = net.players.find(q => q.id === id); return teamsOn() && p ? 'side' + (p.seat % 2) : id; };
+const winNames = () => { const w = net.L.over.map(nameOf); return w.length > 1 ? w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1] + ' win' : (w[0] || 'Nobody') + (w[0] === 'You' ? ' win' : ' wins'); };
+const settled = () => new Set(aliveIds().map(teamOf)).size <= 1;
+const canHostStart = () => net.players.length >= 2 && net.players.every(p => p.id === net.id || net.ready.get(p.id));
+function netRound(){ Object.assign(net, { started: false, order: [], meReady: false, ready: new Map(), acc: 0, hist: new Map(), future: new Map(), mine: new Map(), pending: null, queue: [], busy: false, L: null, spectator: false, softOut: false, myTurnSeq: -1 }); }
+function syncFoes(){
+  foes = net.on ? net.players.filter(p => p.id !== net.id).map(p => mkFoe(p.id, 'Captain ' + p.seat)) : [mkFoe('ai', 'Enemy')];
+  if (!foes.length) foes = [mkFoe('none', 'Opponent')];
+  foes.forEach(f => { f.ally = net.on && teamOf(f.id) === teamOf(net.id); });
+  selectFoe(Math.max(0, foes.findIndex(f => !f.ally)));
+}
 function leaveRoom(){
   if (net.relay){ send({ t: 'bye' }); const r = net.relay; setTimeout(() => r.close(), 150); }
-  Object.assign(net, { on: false, role: null, code: '', relay: null, peerId: null, peerLost: false, gen: 0 });
+  Object.assign(net, { on: false, role: null, code: '', relay: null, hostId: null, gen: 0, players: [] }); netRound();
   try { const u = new URL(location.href); u.searchParams.delete('room'); history.replaceState(null, '', u); } catch (e) {}
 }
 function openRoom(role, code){
   leaveRoom();
-  Object.assign(net, { on: true, role, code, peerId: null, gen: 0, first: Math.random() < .5 ? 'host' : 'guest', lastSeen: 0, peerLost: false, joinT0: Date.now() });
-  net.relay = createRelay(code, onNet, () => { if (net.role === 'guest' && !net.peerId) send({ t: 'hello' }); status(); });
+  Object.assign(net, { on: true, role, code, gen: 0, joinT0: Date.now(), seen: new Map() });
+  net.relay = createRelay(code, onNet, () => { if (net.role === 'guest' && !inRoom()) send({ t: 'hello' }); status(); });
   net.id = net.relay.id;
+  if (role === 'host'){ net.hostId = net.id; net.players = [{ id: net.id, seat: 1 }]; }
 }
-function maybeStart(){ if (net.on && phase === 'place' && net.meReady && net.peerReady && net.peerId) beginBattle(net.first === net.role ? 'player' : 'enemy'); }
+const roster = () => send({ t: 'roster', players: net.players, started: net.started, order: net.order, mode: $('mode').value, teams: $('teamMode').value === 'teams' });
+function hostStart(){
+  if (!canHostStart() || player.ships.length !== FLEET.length) return;
+  const mix = a => a.sort(() => Math.random() - .5);
+  if (teamsOn()){ // the two sides alternate turns
+    const s = [mix(net.players.filter(p => p.seat % 2 === 1).map(p => p.id)), mix(net.players.filter(p => p.seat % 2 === 0).map(p => p.id))];
+    if (Math.random() < .5) s.reverse();
+    net.order = []; for (let k = 0; k < 2; k++) for (const side of s) if (side[k]) net.order.push(side[k]);
+  } else net.order = mix(net.players.map(p => p.id));
+  net.started = true; net.meReady = true;
+  roster(); beginNet();
+}
+function beginNet(){
+  phase = 'battle'; selected = null; hover = -1; syncFoes();
+  net.L = { idx: 0, shots: 1, seq: 0, over: null, out: new Set(), sunk: new Map(net.order.map(id => [id, new Set()])), streak: new Map() };
+  net.L.shots = shotsL();
+  log(`Battle stations. ${net.order.length} fleets, ${teamsOn() ? 'odd seats against even' : 'every captain for themselves'}.`);
+  setView('battle', 3); turnUI();
+}
+const shotsL = () => $('mode').value === 'salvo' ? Math.max(1, FLEET.length - net.L.sunk.get(actor()).size) : 1;
+const aliveIds = () => net.order.filter(id => !net.L.out.has(id));
+function nextTurn(){
+  const L = net.L, alive = aliveIds();
+  if (settled()){ const side = teamOf(alive[0] || net.order[L.idx]); L.over = net.order.filter(id => teamOf(id) === side); return; }
+  do { L.idx = (L.idx + 1) % net.order.length; } while (L.out.has(net.order[L.idx]));
+  L.shots = shotsL(); L.seq++;
+}
+// the part of a record that every device must agree on
+function logic(rec){
+  const L = net.L;
+  if (rec.r === 'drop'){ const was = actor(); L.out.add(rec.d); if (was === rec.d || settled()) nextTurn(); return; }
+  if (rec.r === 'pass') return nextTurn();
+  L.streak.set(rec.a, rec.r === 'miss' && !Number.isInteger(rec.scan) ? (L.streak.get(rec.a) || 0) + 1 : 0);
+  if (rec.r === 'sunk' && rec.ship && L.sunk.has(rec.d)) L.sunk.get(rec.d).add(rec.ship.id);
+  if (rec.elim) L.out.add(rec.d);
+  if (settled() || rec.k === 'bomb' || --L.shots <= 0) nextTurn();
+}
+function accept(rec){
+  if (!net.L || rec.n !== net.acc) return;
+  net.hist.set(rec.n, rec); net.acc++;
+  if (rec.r === 'drop' && net.pending && net.pending.n === rec.n){ if (net.pending.k === 'bomb') air++; net.pending = null; }
+  logic(rec); net.queue.push(rec); pump();
+  const f = net.future.get(net.acc); if (f){ net.future.delete(net.acc); tryAccept(f.rec, f.from); }
+}
+function tryAccept(m, from){
+  if (!net.L || net.L.over) return;
+  const n = m.n | 0;
+  if (n !== net.acc){ if (n > net.acc && n < net.acc + 60) net.future.set(n, { rec: m, from }); return; }
+  const a = actor(), i = m.i | 0, rec = { t: 'res', n, r: m.r };
+  if (m.r === 'drop'){ if (from !== net.hostId || !net.order.includes(m.d) || net.L.out.has(m.d)) return; rec.d = m.d; }
+  else if (m.r === 'pass'){ if (from !== a) return; Object.assign(rec, { a, d: null, k: 'pass', i: 0 }); }
+  else {
+    if (!['miss', 'hit', 'sunk'].includes(m.r) || !['shell', 'bomb'].includes(m.k) || from !== m.d || m.a !== a || m.d === a || teamOf(m.d) === teamOf(a) || !net.order.includes(m.d) || net.L.out.has(m.d) || i < 0 || i >= N * N) return;
+    Object.assign(rec, { a, d: m.d, k: m.k, i, elim: !!m.elim });
+    if (m.r === 'sunk' && m.ship && FLEET.some(d => d.id === m.ship.id)) rec.ship = { id: m.ship.id, cells: Array.isArray(m.ship.cells) ? m.ship.cells.slice(0, 5) : [], horiz: !!m.ship.horiz };
+    if (Number.isInteger(m.scan) && m.scan >= 0 && m.scan < N * N) rec.scan = m.scan;
+  }
+  accept(rec);
+}
+// show the records one at a time; the turn passes on screen when the last one has played out
+function pump(){
+  if (net.busy) return;
+  if (!net.queue.length) return turnUI();
+  net.busy = true; const gen = net.gen;
+  present(net.queue.shift(), () => { if (gen !== net.gen) return; net.busy = false; pump(); });
+}
+function present(rec, cb){
+  const f = foeById(rec.d);
+  if (rec.r === 'drop'){ if (f) f.out = true; log(`${nameOf(rec.d)} has left the battle.`); refresh(); return after(.6, cb); }
+  if (rec.r === 'pass'){
+    if (rec.a === net.id) return after(1.3, cb);
+    log(`${nameOf(rec.a)} holds fire. They may be manoeuvring.`); refresh(); return after(1, cb);
+  }
+  const o = { r: rec.r, win: false, ship: rec.ship, scan: rec.scan };
+  if (rec.a === net.id){ // my shot: wait for the shells to land, then read the radar
+    const run = () => { net.pending = null; if (rec.elim && f) f.out = true; report(rec.i, rec.k, o, f || foes[tgt], () => { if (rec.elim && f) log(`${f.name}'s fleet is finished.`); cb(); }); };
+    const p = net.pending; if (p && p.n === rec.n && !p.arrived) p.run = run; else run();
+    return;
+  }
+  if (rec.d === net.id){ // I am the target
+    o.ref = net.mine.get(rec.n); foeName = nameOf(rec.a);
+    const a = foeById(rec.a), vis = rec.k === 'shell' && !(a && a.sunk.has('submarine')) && Math.random() < .28 ? 'torp' : rec.k;
+    return incoming(rec.i, vis, o, cb);
+  }
+  // someone else's fight: the result is public, so it goes on that captain's scope
+  if (f){
+    if (rec.r === 'sunk' && rec.ship){ f.sunk.add(rec.ship.id); rec.ship.cells.forEach(k => { if (Number.isInteger(k) && k >= 0 && k < N * N) f.marks.set(k, { k: 'sunk', t: turnNo }); }); }
+    else f.marks.set(rec.i, { k: rec.r === 'miss' ? 'miss' : 'hit', t: turnNo });
+    if (rec.elim) f.out = true;
+  }
+  log(`${nameOf(rec.a)} fired on ${nameOf(rec.d)} at ${coord(rec.i)}: ${rec.r === 'miss' ? 'miss' : rec.r === 'hit' ? 'hit' : 'ship sunk'}.` + (rec.elim ? ` ${nameOf(rec.d)} is out.` : ''));
+  if (rec.r !== 'miss'){ const far = cellPos('enemy', rec.i, 14); glow(far, 90, .9); after(1.2, () => boom(.08, 200, 1.6)); }
+  refresh(); after(1, cb);
+}
+function turnUI(){
+  const L = net.L; if (!L) return;
+  foes.forEach(f => { if (L.out.has(f.id)) f.out = true; });
+  if (foes[tgt].out || foes[tgt].ally){ const k = foes.findIndex(f => !f.out && !f.ally); if (k >= 0) selectFoe(k); }
+  if (L.over){
+    if (phase !== 'over'){
+      $('overlay').classList.remove('show');
+      if (L.over.includes(net.id)) endGame(true);
+      else if (!net.spectator || net.softOut) endGame(false);
+      else { phase = 'over'; turn = null; locked = true; }
+      log(`${winNames()} the battle.`);
+    }
+    return refresh();
+  }
+  if (L.out.has(net.id)){
+    if (!net.spectator){
+      net.spectator = true; net.softOut = aliveIds().some(id => teamOf(id) === teamOf(net.id)); // an ally is still fighting for you
+      if (!net.softOut){ stats.l++; try { localStorage.setItem('broadside-stats', JSON.stringify(stats)); } catch (e) {} }
+      $('endTitle').textContent = net.softOut ? 'Fleet lost' : 'Defeat'; $('endText').textContent = net.softOut ? 'Your last ship has gone down, but your ally fights on. Close this to keep watching the radar.' : 'Your last ship has gone down. The battle goes on without you; close this to keep watching the radar.';
+      $('stAcc').textContent = (shotsFired ? Math.round(100 * shotsHit / shotsFired) : 0) + '%'; $('stShots').textContent = shotsFired; $('stRecord').textContent = stats.w + '–' + stats.l;
+      after(2.5, () => $('overlay').classList.add('show'));
+    }
+    turn = 'enemy'; locked = true; return refresh();
+  }
+  if (actor() === net.id){
+    turn = 'player';
+    if (net.myTurnSeq !== L.seq){
+      net.myTurnSeq = L.seq; turnNo++; act = 'fire'; selected = null;
+      const fixed = repair(player, turnNo); if (fixed.length){ sfx.repair(); log(`Damage control: ${fixed.map(s => s.name).join(', ')} repaired.`); }
+      tone(660, 880, .25, 0, 'triangle', .05);
+    }
+    shotsLeft = L.shots; locked = !!net.pending;
+    if (cam.view !== 'battle' && act !== 'move') setView('battle', 1.4);
+  } else { turn = 'enemy'; locked = true; }
+  refresh();
+}
+const sendAct = () => { const p = net.pending; if (p){ p.sentAt = Date.now(); send({ t: 'act', n: p.n, k: p.k, to: p.to, i: p.i }); } };
 function onNet(m){
-  const now = Date.now();
+  const now = Date.now(), from = m._s;
   if (m.t === 'hello'){
     if (net.role !== 'host') return;
-    if (net.peerId && net.peerId !== m._s && now - net.lastSeen < 12000) return; // room is full
-    if (net.peerId !== m._s){ if (net.peerId && phase !== 'place'){ net.gen++; resetRound(); } net.peerId = m._s; net.peerReady = false; }
-    net.lastSeen = now; net.peerLost = false; send({ t: 'welcome', to: m._s }); refresh(); return;
-  }
-  if (m.t === 'welcome'){
-    if (net.role !== 'guest' || m.to !== net.id || net.peerId) return;
-    net.peerId = m._s; net.gen = m.g | 0; net.first = m.first === 'guest' ? 'guest' : 'host'; net.lastSeen = now;
-    if (m.mode === 'salvo' || m.mode === 'classic') $('mode').value = m.mode;
-    $('menu').classList.remove('show'); resetRound(); return;
-  }
-  if (!net.peerId || m._s !== net.peerId) return;
-  net.lastSeen = now; if (net.peerLost){ net.peerLost = false; status(); }
-  if (m.t === 'bye'){ net.peerLost = true; status(); return; }
-  const g = m.g | 0;
-  if (g < net.gen) return;
-  if (g > net.gen){ net.gen = g; net.first = m.first === 'guest' ? 'guest' : 'host'; resetRound(); log('Rematch: new battle.'); }
-  if (net.role === 'guest' && phase === 'place' && (m.mode === 'salvo' || m.mode === 'classic')) $('mode').value = m.mode;
-  if (m.t === 'ping'){ const was = net.peerReady; net.peerReady = !!m.ready; if (was !== net.peerReady) status(); maybeStart(); }
-  else if (m.t === 'act'){
-    const n = m.n | 0, i = m.i | 0, k = ['shell', 'bomb', 'pass'].includes(m.k) ? m.k : 'shell';
-    if (net.results.has(n)) return send(net.results.get(n));
-    if (phase !== 'battle' || turn !== 'enemy' || n !== net.peerN + 1 || i < 0 || i >= N * N) return;
-    net.peerN = n;
-    if (k === 'pass'){
-      const res = { t: 'res', n, r: 'pass' }; net.results.set(n, res); send(res);
-      log('Enemy guns are silent. They may be manoeuvring.'); refresh();
-      return after(1.2, () => afterIncoming(null, true));
+    if (!net.started && net.players.length < 4 && !net.players.some(p => p.id === from)){
+      let seat = 1; while (net.players.some(p => p.seat === seat)) seat++;
+      net.players.push({ id: from, seat }); net.seen.set(from, now); syncFoes(); refresh();
     }
-    const o = defend(player, i, k, 'foe', turnNo), res = { t: 'res', n, i, r: o.r, win: o.win };
-    if (o.ship) res.ship = o.ship;
-    if (Number.isInteger(o.scan)) res.scan = o.scan;
-    net.results.set(n, res); send(res);
-    const vis = k === 'shell' && !foeSunk.has('submarine') && Math.random() < .28 ? 'torp' : k;
-    incoming(i, vis, o, () => afterIncoming(o, k === 'bomb'));
+    return roster();
   }
-  else if (m.t === 'res'){
-    const p = net.pending;
-    if (p && !p.res && (m.n | 0) === p.n && ['miss', 'hit', 'sunk', 'pass'].includes(m.r)){ p.res = { r: m.r, win: !!m.win, ship: m.ship, scan: m.scan }; tryResolve(); }
+  if (m.t === 'roster'){
+    if (net.role !== 'guest' || (net.hostId && from !== net.hostId) || !Array.isArray(m.players)) return;
+    const players = m.players.slice(0, 4).filter(p => p && typeof p.id === 'string').map(p => ({ id: p.id, seat: Math.min(4, Math.max(1, p.seat | 0)) }));
+    if (!players.length || players[0].id !== from) return;
+    if (!players.some(p => p.id === net.id)){
+      if (!net.hostId && (m.started || players.length >= 4)){ const code = net.code; leaveRoom(); showMenu(m.started ? `Room ${code} has already started its battle.` : `Room ${code} is full.`); }
+      else if (net.hostId && !net.started){ const code = net.code; leaveRoom(); showMenu(`You were removed from room ${code} after losing contact.`); }
+      return;
+    }
+    net.seen.set(from, now);
+    const g = m.g | 0, mode = m.mode === 'salvo' ? 'salvo' : 'classic', tm = m.teams ? 'teams' : 'ffa';
+    if (!net.hostId || g > net.gen){
+      const first = !net.hostId; net.hostId = from; net.gen = g; net.players = players; $('mode').value = mode; $('teamMode').value = tm;
+      $('menu').classList.remove('show'); resetRound(); if (!first) log('The host called a rematch.');
+    }
+    if (g < net.gen) return;
+    if (!net.started && phase === 'place'){
+      $('mode').value = mode;
+      if (JSON.stringify(players) !== JSON.stringify(net.players) || $('teamMode').value !== tm){ $('teamMode').value = tm; net.players = players; syncFoes(); refresh(); }
+      const order = Array.isArray(m.order) ? m.order.filter(id => players.some(p => p.id === id)) : [];
+      if (m.started && order.length === players.length && player.ships.length === FLEET.length){ net.started = true; net.order = order; beginNet(); }
+    }
+    return;
   }
+  if (!net.players.some(p => p.id === from) || from === net.id) return;
+  net.seen.set(from, now);
+  if (m.t === 'bye'){
+    if (net.role === 'host'){
+      if (!net.started){ net.players = net.players.filter(p => p.id !== from); net.ready.delete(from); syncFoes(); refresh(); roster(); }
+      else dropPlayer(from);
+    }
+    return;
+  }
+  if ((m.g | 0) !== net.gen) return;
+  if (m.t === 'ping'){
+    const was = net.ready.get(from); net.ready.set(from, !!m.ready); if (was !== !!m.ready) refresh();
+    const n = m.n | 0; if (net.L && n < net.acc && net.hist.has(n)) send(net.hist.get(n)); // help a device that missed a record
+  }
+  else if (m.t === 'act'){
+    if (!net.L || net.L.over) return;
+    const n = m.n | 0, i = m.i | 0, k = m.k === 'bomb' ? 'bomb' : 'shell';
+    if (net.hist.has(n)){ const h = net.hist.get(n); if (h.a === from) send(h); return; }
+    if (n !== net.acc || from !== actor() || m.to !== net.id || teamOf(from) === teamOf(net.id) || net.L.out.has(net.id) || i < 0 || i >= N * N) return;
+    const res = strike(player, i, k === 'bomb' ? 2 : 1, turnNo), rec = { t: 'res', n, a: from, d: net.id, k, i, r: res.result, elim: player.ships.every(s => s.sunk) };
+    if (res.result === 'sunk') rec.ship = { id: res.ship.id, cells: res.ship.cells, horiz: res.ship.horiz };
+    if (res.result === 'miss' && (net.L.streak.get(from) || 0) + 1 >= SCAN_AT){
+      const occ = []; player.grid.forEach((s, c) => { if (s !== -1) occ.push(c); }); if (occ.length) rec.scan = occ[rand(occ.length)];
+    }
+    net.mine.set(n, res); accept(rec); send(rec);
+  }
+  else if (m.t === 'res') tryAccept(m, from);
 }
-setInterval(() => {
+function dropPlayer(id){
+  if (!net.L || net.L.over || net.L.out.has(id)) return;
+  const rec = { t: 'res', n: net.acc, r: 'drop', d: id }; accept(rec); send(rec);
+}
+function tick(){
   if (!net.on) return;
   const now = Date.now();
-  if (!net.peerId){
-    if (net.role === 'guest'){
-      if (now - net.joinT0 > 14000){ const code = net.code; leaveRoom(); showMenu(`No game found for room ${code}. Check the code and that the host is still waiting.`); return; }
-      send({ t: 'hello' });
-    }
-    status(); return;
+  if (!inRoom()){
+    if (now - net.joinT0 > 25000){ const code = net.code; leaveRoom(); showMenu(`No game found for room ${code}. Check the code and that the host is still waiting.`); return; }
+    send({ t: 'hello' }); return status();
   }
-  ping();
-  const p = net.pending; if (p && !p.res && now - p.sentAt > 2000){ p.sentAt = now; send({ t: 'act', n: p.n, k: p.k, i: p.i }); }
-  if (!net.peerLost && now - net.lastSeen > 13000){ net.peerLost = true; status(); }
-}, 1500);
+  send({ t: 'ping', ready: net.meReady || (net.role === 'host' && net.started), n: net.acc });
+  if (net.role === 'host'){
+    for (const p of net.players.slice()){
+      if (p.id === net.id) continue;
+      const quiet = now - (net.seen.get(p.id) || now);
+      if (!net.started && quiet > 16000){ net.players = net.players.filter(q => q.id !== p.id); net.ready.delete(p.id); syncFoes(); refresh(); }
+      else if (net.started && quiet > 30000) dropPlayer(p.id);
+    }
+    roster();
+  }
+  const p = net.pending; if (p && p.n === net.acc && now - p.sentAt > 2000) sendAct();
+  status();
+}
+setInterval(tick, 1500);
 addEventListener('pagehide', () => { if (net.relay) send({ t: 'bye' }); });
 
 /* =====================================================================
@@ -1209,9 +1395,10 @@ $('startBtn').addEventListener('click', onStart);
 $('fireBtn').addEventListener('click', () => setAct('fire'));
 $('airBtn').addEventListener('click', () => setAct(act === 'air' ? 'fire' : 'air'));
 $('moveBtn').addEventListener('click', () => setAct(act === 'move' ? 'fire' : 'move'));
-$('againBtn').addEventListener('click', () => { if (net.on){ net.gen++; net.first = net.first === 'host' ? 'guest' : 'host'; resetRound(); ping(); } else resetRound(); });
+$('againBtn').addEventListener('click', () => { if (!net.on) return resetRound(); if (net.role !== 'host') return; net.gen++; resetRound(); roster(); });
 $('viewBtn').addEventListener('click', () => { $('overlay').classList.remove('show'); setPhoto(true); });
-$('mode').addEventListener('change', () => { if (net.on) ping(); else if (phase === 'battle') resetRound(); refresh(); });
+$('teamMode').addEventListener('change', () => { if (net.on && net.role === 'host' && phase === 'place'){ syncFoes(); roster(); refresh(); } });
+$('mode').addEventListener('change', () => { if (net.on){ if (net.role === 'host') roster(); } else if (phase === 'battle') resetRound(); refresh(); });
 function paintToggles(){
   $('soundBtn').setAttribute('aria-pressed', soundOn); $('soundBtn').textContent = soundOn ? 'Sound on' : 'Sound off';
   $('speedBtn').setAttribute('aria-pressed', speed > 1);
@@ -1244,7 +1431,7 @@ paintToggles(); resize();
   if (room.length === 4){ $('joinCode').value = room; join(room); }
 }
 window.__bs = {
-  get state(){ return { phase, turn, locked, act, shotsLeft, air, turnNo, net: { on: net.on, role: net.role, code: net.code, peer: !!net.peerId }, afloat: [afloat(player), FLEET.length - foeSunk.size], hp: player.ships.map(s => s.hp), marks: [...marks].map(([i, m]) => [i, m.k]) }; },
+  get state(){ return { phase, turn, locked, act, shotsLeft, air, turnNo, net: { on: net.on, role: net.role, code: net.code, peer: net.players.length > 1, players: net.players.length, acc: net.acc, out: !!(net.L && net.L.out.has(net.id)), over: net.L ? net.L.over : null, me: net.id, started: net.started, foes: foes.map(f => [f.id, f.name, f.out, !!f.ally]) }, tgt, afloat: [afloat(player), FLEET.length - foeSunk.size], hp: player.ships.map(s => s.hp), marks: [...marks].map(([i, m]) => [i, m.k]) }; },
   sink(id){ const s = player.ships.find(x => x.id === id); s.hp = 0; s.sunk = true; regrid(player); refresh(); sinkShip(shipObj('player', id), 5, () => {}); },
   setView, glide, setPhoto, look(a){ cam.view = null; glide(new THREE.Vector3(a[0], a[1], a[2]), new THREE.Vector3(a[3], a[4], a[5]), 0, true); }, get enemy(){ return enemy; }, get player(){ return player; },
 };

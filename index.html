@@ -91,6 +91,8 @@ select option{background:#0f2238}
 #radarGrid button.sunk::after{opacity:var(--o,1);inset:20%;border-radius:2px;background:var(--hit)}
 #radarGrid button.ping::before{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid var(--radar);animation:ping 1.3s ease-out 2}
 @keyframes ping{from{transform:scale(.3);opacity:1}to{transform:scale(3.2);opacity:0}}
+#foeTabs{display:none;gap:.3rem;margin-bottom:.45rem}
+#foeTabs .btn{flex:1;padding:.3rem .2rem;font-size:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #acts{display:flex;gap:.4rem;margin-top:.5rem}
 #acts .btn{flex:1;padding:.42rem .3rem;font-size:.86rem;white-space:nowrap}
 #foe{display:flex;flex-wrap:wrap;gap:.3rem .7rem;margin-top:.5rem;font-size:.76rem;color:var(--muted)}
@@ -174,6 +176,10 @@ body.photo #photoBar{display:flex} body.photo.clean #photoBar{opacity:0}
       <option value="medium" selected>Captain (medium)</option>
       <option value="hard">Admiral (hard)</option>
     </select>
+    <select id="teamMode" aria-label="Sides" style="display:none">
+      <option value="ffa">Free-for-all</option>
+      <option value="teams">Teams: odd vs even seats</option>
+    </select>
     <select id="mode" aria-label="Rules">
       <option value="classic">Classic: 1 action per turn</option>
       <option value="salvo">Salvo: 1 shot per ship afloat</option>
@@ -205,7 +211,8 @@ body.photo #photoBar{display:flex} body.photo.clean #photoBar{opacity:0}
       <p class="hint" id="placeHint"></p>
     </section>
     <section class="card glass" id="radarCard" aria-label="Radar">
-      <h2>Radar <span id="enemyCount"></span></h2>
+      <h2><span id="radarName" style="color:inherit">Radar</span> <span id="enemyCount"></span></h2>
+      <div id="foeTabs"></div>
       <div id="radar"><div id="sweep"></div><div id="radarGrid"></div></div>
       <div id="acts">
         <button class="btn" id="fireBtn" aria-pressed="true">Guns</button>
@@ -230,7 +237,7 @@ body.photo #photoBar{display:flex} body.photo.clean #photoBar{opacity:0}
     <p>The enemy is beyond the horizon. You fight by radar.</p>
     <div class="stack">
       <button class="btn primary" id="soloBtn">Solo battle vs computer</button>
-      <div class="or">or play a friend online</div>
+      <div class="or">or play friends online, 2 to 4 captains</div>
       <button class="btn" id="hostBtn">Host a game</button>
       <div class="row"><input id="joinCode" maxlength="4" placeholder="CODE" aria-label="4-letter room code" autocomplete="off" autocapitalize="characters"><button class="btn" id="joinBtn">Join</button></div>
     </div>
@@ -241,6 +248,7 @@ body.photo #photoBar{display:flex} body.photo.clean #photoBar{opacity:0}
       <li>Move a ship up to 3 squares instead of firing. It uses your turn.</li>
       <li>Two air strikes per game. Bombs do double damage on the square you pick.</li>
       <li>Miss 5 times in a row and your radar reveals one enemy square.</li>
+      <li>Online, captains take turns one at a time. The host picks free-for-all or teams (seats 1 and 3 against 2 and 4).</li>
     </ul>
     <p class="small" style="margin:.8rem 0 0"><a href="classic.html">Classic 2D version</a></p>
   </div>
