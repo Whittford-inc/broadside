@@ -1,3 +1,4 @@
+/* Broadside ocean: three.js Water (MIT) extended with rolling swell, crest foam and light through the wave tops. */
 import {
 	Color,
 	FrontSide,
@@ -8,10 +9,30 @@ import {
 	ShaderMaterial,
 	UniformsLib,
 	UniformsUtils,
+	Vector2,
 	Vector3,
 	Vector4,
 	WebGLRenderTarget
 } from 'three';
+
+// [dirX, dirZ, wavelength, amplitude]. Shared by the GPU surface and by waveHeight() so ships ride the same water.
+export const WAVES = [[1, .28, 118, .95], [.55, 1, 71, .62], [-.45, 1, 43, .34], [1, -.6, 27, .17], [.15, 1, 170, .8]];
+const G = 13;
+export const waveClock = { value: 0 };
+export function waveHeight(x, z, t = waveClock.value){
+  let h = 0;
+  for (const w of WAVES){ const l = Math.hypot(w[0], w[1]), k = 6.28318 / w[2]; h += w[3] * Math.sin(k * (w[0] * x + w[1] * z) / l - Math.sqrt(G * k) * t); }
+  return h;
+}
+const f = n => n.toFixed(5);
+export const WAVE_GLSL = `
+  float waveSum(vec2 p, float t, out vec2 slope, out vec2 push){
+    float h = 0.; slope = vec2(0.); push = vec2(0.);
+    ${WAVES.map(w => { const l = Math.hypot(w[0], w[1]), k = 6.28318 / w[2]; return `{ vec2 d = vec2(${f(w[0] / l)}, ${f(w[1] / l)}); float ph = ${f(k)} * dot(d, p) - ${f(Math.sqrt(G * k))} * t; float s = sin(ph), c = cos(ph); h += ${f(w[3])} * s; slope += d * (${f(w[3] * k)} * c); push -= d * (${f(w[3] * .7)} * c); }`; }).join('\n    ')}
+    return h;
+  }`;
+const AMP = WAVES.reduce((a, w) => a + w[3], 0);
+
 
 /**
  * Work based on :
@@ -77,6 +98,8 @@ class Water extends Mesh {
 					'mirrorSampler': { value: null },
 					'alpha': { value: 1.0 },
 					'time': { value: 0.0 },
+					'waveTime': { value: 0.0 },
+					'waveFocus': { value: new Vector2() },
 					'size': { value: 1.0 },
 					'distortionScale': { value: 20.0 },
 					'textureMatrix': { value: new Matrix4() },
@@ -90,20 +113,29 @@ class Water extends Mesh {
 			vertexShader: /* glsl */`
 				uniform mat4 textureMatrix;
 				uniform float time;
+				uniform float waveTime;
+				uniform vec2 waveFocus;
 
 				varying vec4 mirrorCoord;
 				varying vec4 worldPosition;
+				varying vec3 vWave;
 
 				#include <common>
+				${ WAVE_GLSL }
 				#include <fog_pars_vertex>
 				#include <shadowmap_pars_vertex>
 				#include <logdepthbuf_pars_vertex>
 
 				void main() {
-					mirrorCoord = modelMatrix * vec4( position, 1.0 );
-					worldPosition = mirrorCoord.xyzw;
-					mirrorCoord = textureMatrix * mirrorCoord;
-					vec4 mvPosition =  modelViewMatrix * vec4( position, 1.0 );
+					vec4 wp = modelMatrix * vec4( position, 1.0 );
+					mirrorCoord = textureMatrix * wp;
+					float fade = 1.0 - smoothstep( 420.0, 1300.0, length( wp.xz - waveFocus ) );
+					vec2 slope; vec2 push;
+					float h = waveSum( wp.xz, waveTime, slope, push );
+					wp.y += h * fade; wp.xz += push * fade;
+					vWave = vec3( slope * fade, h * fade / ${ f( AMP ) } );
+					worldPosition = wp;
+					vec4 mvPosition = viewMatrix * wp;
 					gl_Position = projectionMatrix * mvPosition;
 
 				#include <beginnormal_vertex>
@@ -127,6 +159,7 @@ class Water extends Mesh {
 
 				varying vec4 mirrorCoord;
 				varying vec4 worldPosition;
+				varying vec3 vWave;
 
 				vec4 getNoise( vec2 uv ) {
 					vec2 uv0 = ( uv / 103.0 ) + vec2(time / 17.0, time / 29.0);
@@ -160,7 +193,7 @@ class Water extends Mesh {
 
 					#include <logdepthbuf_fragment>
 					vec4 noise = getNoise( worldPosition.xz * size );
-					vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) );
+					vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) + vec3( -vWave.x, 0.0, -vWave.y ) * 2.2 );
 
 					vec3 diffuseLight = vec3(0.0);
 					vec3 specularLight = vec3(0.0);
@@ -180,6 +213,15 @@ class Water extends Mesh {
 					vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor;
 					vec3 albedo = mix( ( sunColor * diffuseLight * 0.3 + scatter ) * getShadowMask(), ( vec3( 0.1 ) + reflectionSample * 0.9 + reflectionSample * specularLight ), reflectance);
 					vec3 outgoingLight = albedo;
+					// light glowing through the wave tops, then foam breaking on the crests and streaking down their backs
+					float crest = smoothstep( 0.05, 0.85, vWave.z );
+					outgoingLight += vec3( 0.02, 0.30, 0.30 ) * crest * crest * ( 1.0 - reflectance ) * 0.55;
+					float fn = texture2D( normalSampler, worldPosition.xz * 0.021 + vec2( time * 0.011, time * 0.007 ) ).r
+						* texture2D( normalSampler, worldPosition.xz * 0.063 - vec2( time * 0.013, -time * 0.009 ) ).g * 4.0;
+					float foam = smoothstep( 0.30, 0.85, vWave.z + ( fn - 1.0 ) * 0.5 ) * smoothstep( 0.7, 1.2, fn + crest * 0.5 );
+					foam += smoothstep( 1.75, 2.3, fn + crest * 0.3 ) * 0.25;
+					vec3 foamColor = ( vec3( 0.62, 0.66, 0.74 ) + sunColor * diffuseLight * 0.25 + sunColor * 0.12 ) * ( 0.55 + 0.45 * getShadowMask() );
+					outgoingLight = mix( outgoingLight, foamColor, clamp( foam, 0.0, 0.9 ) );
 					gl_FragColor = vec4( outgoingLight, alpha );
 
 					#include <tonemapping_fragment>

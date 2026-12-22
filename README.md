@@ -1,29 +1,39 @@
 # Broadside
 
-A 3D naval battle for the browser. Place your fleet, trade fire across open sea at dusk, and sink all five enemy ships before yours go down.
+A 3D naval battle for the browser, fought beyond the horizon. You see your own fleet riding the swell at dusk; the enemy is out of sight, and your radar scope is the only thing that tells you whether a salvo landed.
 
 **Play:** https://whittford-inc.github.io/broadside/
 
-## Features
+## How it plays
 
-- Real-time 3D scene: reflective ocean, sunset sky with drifting cloud layers, hazy islands, modelled warships with sun shadows, shells in flight, splashes, fire, smoke and sinking wrecks
-- Solo play against three computer opponents: Ensign (random), Captain (hunt and target), Admiral (probability-density targeting)
-- Online play against a friend: host a game, share the 4-letter room code or invite link, and the other player joins from any device
-- Two rule sets: Classic (one shot per turn) and Salvo (one shot per ship you still have afloat)
-- Works with mouse, touch (tap to aim, tap again to fire) and keyboard (the corner grids are focusable; arrow keys move, Enter fires)
-- Synthesized sound, no audio files
-- No build step. `classic.html` is the original lightweight 2D version
+- **Fire by radar.** Pick any square on the scope. A blip means a hit; nothing means open water. Marks fade as they age, because ships move.
+- **Health.** Each ship's health equals its length. A ship left alone for 3 of its owner's turns starts repairing one point per turn.
+- **Manoeuvre.** Instead of firing, move one ship up to 3 squares (and turn it). It uses your turn.
+- **Air strikes.** Two per game. Bombs fall only on the square you choose and do double damage.
+- **Radar scan.** Miss 5 times in a row and one occupied enemy square is revealed.
+- **Sinking.** A ship at zero health breaks in two at the hit, burns and goes down. Submarines fire torpedoes; you see their wakes.
+
+Solo play has three computer opponents (Ensign, Captain, Admiral) that hunt by contact, chase ships that slip away and manoeuvre under fire. Online play is two players sharing a 4-letter room code or invite link.
+
+## Devices
+
+Phones (portrait and landscape), laptops and TVs. Mouse, touch and keyboard all work; the radar and fleet grids are focusable, so arrow keys and Enter are enough on a TV remote or keyboard.
+
+## Photo mode
+
+Press **Photo** (or `P`) to hide the interface and orbit the camera freely. **Save image** renders a PNG at up to 4K wide.
 
 ## How online play works
 
-Both players connect to free public MQTT brokers over WebSocket and meet on a topic named after the room code (`net.js`). Each player's fleet stays on their own device; a shot is sent to the opponent, who replies with miss, hit or sunk. There is no server to run. Because the brokers are public, treat room codes as casual, not private.
+Both players connect to free public MQTT brokers over WebSocket and meet on a topic named after the room code (`net.js`). Each fleet stays on its owner's device; an attack is sent to the opponent, who replies with the result. There is no server to run. The brokers are public, so treat room codes as casual, not private.
 
-## Run locally
+## Code
 
-Serve the folder over HTTP (ES modules do not load from `file://`):
+- `main.js` rules, battle flow, scene, effects, HUD, online protocol
+- `ships.js` warships built in code: lofted hulls, turrets, masts, rails, painted textures
+- `ocean.js` the sea: three.js Water (MIT) extended with rolling swell and crest foam
+- `net.js` dependency-free MQTT relay client
+- `classic.html` the original lightweight 2D game
+- `vendor/` three.js (MIT)
 
-    python3 -m http.server 8000
-
-## Credits
-
-Rendering uses [three.js](https://threejs.org) (MIT), vendored in `vendor/`. `vendor/Water.js` has one small change to base reflectance.
+No build step. To run locally, serve the folder over HTTP (`python3 -m http.server 8000`).

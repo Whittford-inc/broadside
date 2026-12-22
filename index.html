@@ -4,117 +4,163 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Broadside — naval battle</title>
-<meta name="description" content="Broadside: a 3D naval battle. Place your fleet, trade salvos across open sea, and sink every enemy ship. Play solo or against a friend online.">
+<meta name="description" content="Broadside: a 3D naval battle fought beyond the horizon. Fire by radar, launch air strikes, manoeuvre your fleet, and sink the enemy. Solo or online.">
 <meta name="theme-color" content="#07111f">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a1626'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='%2338d6c4' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23ff4d6a'/%3E%3C/svg%3E">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 <style>
 :root{
-  --glass:rgba(7,17,31,.66); --glass2:rgba(15,34,56,.82); --line:rgba(140,180,220,.22); --line2:rgba(140,190,235,.5);
-  --text:#eaf2fa; --muted:#a9bdd0; --accent:#38d6c4; --hit:#ff4d6a; --sunk:#8f1d35; --ship:#aebccb;
+  --glass:rgba(6,14,26,.62); --glass2:rgba(15,34,56,.85); --line:rgba(150,185,220,.22); --line2:rgba(150,195,235,.5);
+  --text:#eaf2fa; --muted:#a9bdd0; --accent:#38d6c4; --hit:#ff4d6a; --scan:#ffd166; --radar:#5dffb0; --ok:#5dd39e;
 }
 *{box-sizing:border-box}
+html{font-size:clamp(13px,.55vw + .55vh + 5px,24px)}
 html,body{margin:0;height:100%;overflow:hidden;background:#07111f;color:var(--text);
-  font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+  font:1rem/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
 #scene{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-#grade{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,transparent 55%,rgba(3,6,18,.55) 100%)}
-#vignette{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .9s;
-  background:radial-gradient(ellipse at center,transparent 45%,rgba(255,40,60,.55) 100%)}
+#grade{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,transparent 52%,rgba(3,6,18,.6) 100%)}
+#vignette{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .9s;background:radial-gradient(ellipse at center,transparent 45%,rgba(255,40,60,.55) 100%)}
 #vignette.on{opacity:1;transition:opacity .08s}
-#hud{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;
-  padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+#bars{position:fixed;inset:0;pointer-events:none}
+#bars i{position:absolute;left:0;right:0;height:0;background:#000;transition:height .7s ease}
+#bars i:first-child{top:0}#bars i:last-child{bottom:0}
+body.cine #bars i{height:9vh}
+#hud{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;transition:opacity .5s;
+  padding:max(.7rem,env(safe-area-inset-top)) max(.8rem,env(safe-area-inset-right)) max(.7rem,env(safe-area-inset-bottom)) max(.8rem,env(safe-area-inset-left))}
+body.cine #hud{opacity:0}
+body.photo #hud,body.photo #grade{display:none}
 #hud>*{pointer-events:auto}
-.glass{background:var(--glass);border:1px solid var(--line);border-radius:12px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-#top{display:flex;flex-wrap:wrap;align-items:center;gap:8px;pointer-events:none}
+.glass{background:var(--glass);border:1px solid var(--line);border-radius:.85rem;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+#top{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;pointer-events:none}
 #top>*{pointer-events:auto}
-.brand{display:flex;align-items:center;gap:8px;padding:6px 12px;margin-right:auto}
-.brand svg{width:22px;height:22px}
-.brand b{letter-spacing:.2em;text-transform:uppercase;font-size:14px}
+.brand{display:flex;align-items:center;gap:.55rem;padding:.4rem .8rem;margin-right:auto}
+.brand svg{width:1.5rem;height:1.5rem}
+.brand b{letter-spacing:.22em;text-transform:uppercase;font-size:.95rem}
 select,button,input{font:inherit;color:inherit}
-.btn,select,input{background:var(--glass);border:1px solid var(--line);border-radius:9px;padding:6px 11px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.btn,select,input{background:var(--glass);border:1px solid var(--line);border-radius:.6rem;padding:.4rem .75rem;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
 select option{background:#0f2238}
 .btn{cursor:pointer;transition:border-color .15s,background .15s}
 .btn:hover{border-color:var(--line2);background:var(--glass2)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#04241f;font-weight:700}
 .btn.primary:hover{background:#63e8d9}
-.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:disabled{opacity:.42;cursor:not-allowed}
 .btn[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
 :focus-visible{outline:2px solid #7cc0ff;outline-offset:2px}
-#status{align-self:center;margin-top:10px;padding:9px 16px;display:flex;align-items:center;gap:10px;max-width:min(92vw,760px);text-align:center}
-#status .dot{width:9px;height:9px;border-radius:50%;background:var(--accent);flex:none}
+#status{align-self:center;margin-top:.7rem;padding:.55rem 1.1rem;display:flex;align-items:center;gap:.7rem;max-width:min(94vw,52rem);text-align:center}
+#status .dot{width:.6rem;height:.6rem;border-radius:50%;background:var(--accent);flex:none}
 #status.enemy .dot{background:var(--hit);animation:blink 1s infinite}
 @keyframes blink{50%{opacity:.3}}
 #statusText{font-weight:650}
-#logText{color:var(--muted);font-size:13px}
+#logText{color:var(--muted);font-size:.92rem}
 #spacer{flex:1;pointer-events:none!important}
-#bottom{display:flex;align-items:flex-end;gap:10px;pointer-events:none}
+#bottom{display:flex;align-items:flex-end;gap:.7rem;pointer-events:none}
 #bottom>*{pointer-events:auto}
-.card{padding:9px}
-.card h2{margin:0 0 6px;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:600;display:flex;justify-content:space-between;gap:10px}
+.card{padding:.65rem}
+.card h2{margin:0 0 .45rem;font-size:.72rem;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:600;display:flex;justify-content:space-between;gap:.8rem}
 .card h2 span{color:var(--text)}
-.mini{display:grid;grid-template-columns:repeat(10,1fr);gap:1px;width:140px;height:140px}
-.mini button{border:0;padding:0;background:rgba(40,80,120,.55);border-radius:1.5px;min-width:0;cursor:default}
-.mini.live button.open{cursor:pointer}
-.mini.live button.open:hover{background:var(--accent)}
-.mini button.ship{background:var(--ship)}
-.mini button.miss{background:rgba(220,235,250,.55)}
-.mini button.hit{background:var(--hit)}
-.mini button.sunk{background:var(--sunk);box-shadow:inset 0 0 0 1px #ff8a9c}
-.mini button.reveal{background:#5f7f9c}
-.chips{display:flex;flex-direction:column;gap:3px;margin-top:7px}
-.chip{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px;color:var(--muted)}
-.chip .pips{display:flex;gap:2px}
-.chip .pips i{width:7px;height:7px;border-radius:1.5px;background:var(--ship)}
-.chip.sunk{text-decoration:line-through;opacity:.7}
-.chip.sunk .pips i{background:var(--hit)}
-#place{margin:0 auto;padding:10px 12px;max-width:560px}
-#dock{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
-#dock .btn{display:flex;align-items:center;gap:7px;font-size:12.5px;padding:5px 9px}
+#fleetCard{width:clamp(11rem,17vw,19rem)}
+.hp{display:grid;grid-template-columns:1fr auto;gap:.1rem .6rem;align-items:center;margin-bottom:.38rem;font-size:.82rem}
+.hp .segs{grid-column:1/3;display:flex;gap:2px;height:.42rem}
+.hp .segs i{flex:1;border-radius:2px;background:rgba(255,255,255,.14)}
+.hp .segs i.on{background:var(--ok)} .hp.hurt .segs i.on{background:#ffd166} .hp.crit .segs i.on{background:var(--hit)}
+.hp small{color:var(--muted);font-size:.72rem}
+.hp.sunk{opacity:.5;text-decoration:line-through}
+.hp.fix small{color:var(--ok)}
+.mini{display:grid;grid-template-columns:repeat(10,1fr);gap:1px;aspect-ratio:1;width:100%}
+.mini button{border:0;padding:0;background:rgba(40,80,120,.5);border-radius:1.5px;min-width:0;cursor:default}
+.mini.live button{cursor:pointer}
+.mini button.ship{background:#aebccb} .mini button.dmg{background:#ffb199}
+.mini button.inc-miss{box-shadow:inset 0 0 0 2px rgba(255,255,255,.55)}
+.mini button.inc-hit{box-shadow:inset 0 0 0 2px var(--hit)}
+.mini button.ok{background:var(--accent)} .mini button.bad{background:var(--hit)}
+#radarCard{width:min(clamp(14rem,24vw,27rem),50vh);margin-left:auto}
+#radar{position:relative;aspect-ratio:1;border-radius:.5rem;overflow:hidden;background:radial-gradient(circle at 50% 50%,#083226 0%,#04150f 75%);border:1px solid rgba(93,255,176,.3)}
+#radar::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:2;
+  background:repeating-radial-gradient(circle at 50% 50%,transparent 0 16.4%,rgba(93,255,176,.16) 16.5% 16.9%)}
+#sweep{position:absolute;inset:-25%;pointer-events:none;z-index:2;border-radius:50%;
+  background:conic-gradient(from 0deg,rgba(93,255,176,0) 0deg,rgba(93,255,176,0) 300deg,rgba(93,255,176,.34) 359deg,rgba(93,255,176,0) 360deg);animation:spin 4s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#radarGrid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(10,1fr);grid-template-rows:repeat(10,1fr);z-index:1}
+#radarGrid button{border:0;padding:0;background:transparent;box-shadow:inset 0 0 0 .5px rgba(93,255,176,.16);position:relative;cursor:default;min-width:0}
+#radar.live #radarGrid button{cursor:crosshair}
+#radar.live #radarGrid button:hover,#radar.live #radarGrid button:focus-visible{background:rgba(93,255,176,.28)}
+#radarGrid button::after{content:"";position:absolute;inset:26%;border-radius:50%;opacity:0}
+#radarGrid button.hit::after{opacity:var(--o,1);background:var(--radar);box-shadow:0 0 .6rem var(--radar)}
+#radarGrid button.scan::after{opacity:var(--o,1);background:transparent;border:2px solid var(--scan);box-shadow:0 0 .6rem var(--scan);inset:16%}
+#radarGrid button.miss::after{opacity:var(--o,1);inset:42%;background:rgba(255,255,255,.55)}
+#radarGrid button.sunk::after{opacity:var(--o,1);inset:20%;border-radius:2px;background:var(--hit)}
+#radarGrid button.ping::before{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid var(--radar);animation:ping 1.3s ease-out 2}
+@keyframes ping{from{transform:scale(.3);opacity:1}to{transform:scale(3.2);opacity:0}}
+#acts{display:flex;gap:.4rem;margin-top:.5rem}
+#acts .btn{flex:1;padding:.42rem .3rem;font-size:.86rem;white-space:nowrap}
+#foe{display:flex;flex-wrap:wrap;gap:.3rem .7rem;margin-top:.5rem;font-size:.76rem;color:var(--muted)}
+#foe .sunk{text-decoration:line-through;color:var(--hit)}
+#place{margin:0 auto;padding:.65rem .8rem;max-width:36rem}
+#dock{display:flex;flex-wrap:wrap;gap:.4rem;justify-content:center}
+#dock .btn{display:flex;align-items:center;gap:.45rem;font-size:.86rem;padding:.32rem .6rem}
 #dock .btn.placed{opacity:.5}
-#dock .btn.selected{border-color:var(--accent);box-shadow:0 0 0 2px rgba(56,214,196,.25)}
+#dock .btn.selected{border-color:var(--accent);box-shadow:0 0 0 2px rgba(56,214,196,.25);opacity:1}
 #dock .pips{display:flex;gap:2px}
-#dock .pips i{width:8px;height:8px;border-radius:2px;background:var(--ship)}
-#placeBtns{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:8px}
-.hint{color:var(--muted);font-size:12px;text-align:center;margin:8px 0 0}
-#roomChip{display:none;align-items:center;gap:8px;padding:5px 6px 5px 12px}
+#dock .pips i{width:.5rem;height:.5rem;border-radius:2px;background:#aebccb}
+#placeBtns{display:flex;flex-wrap:wrap;gap:.4rem;justify-content:center;margin-top:.5rem}
+.hint{color:var(--muted);font-size:.8rem;text-align:center;margin:.5rem 0 0}
+#roomChip{display:none;align-items:center;gap:.5rem;padding:.3rem .4rem .3rem .8rem}
 #roomChip b{letter-spacing:.18em}
-#roomChip .btn{padding:3px 9px;font-size:12.5px}
-.overlay{position:fixed;inset:0;background:rgba(4,10,19,.55);display:none;align-items:center;justify-content:center;padding:20px;z-index:10;backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+#roomChip .btn{padding:.2rem .6rem;font-size:.85rem}
+.overlay{position:fixed;inset:0;background:rgba(4,10,19,.5);display:none;align-items:center;justify-content:center;padding:1.2rem;z-index:10;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
 .overlay.show{display:flex}
-.modal{background:rgba(10,24,42,.92);border:1px solid var(--line2);border-radius:18px;padding:26px;max-width:430px;width:100%;text-align:center}
-.modal h3{font-size:26px;margin:0 0 6px;letter-spacing:.12em;text-transform:uppercase}
-.modal p{color:var(--muted);margin:0 0 18px}
-.modal .btn{padding:10px 16px}
-.stack{display:flex;flex-direction:column;gap:10px}
-.row{display:flex;gap:8px}
+.modal{background:rgba(10,24,42,.9);border:1px solid var(--line2);border-radius:1.1rem;padding:1.7rem;max-width:28rem;width:100%;text-align:center;max-height:94vh;overflow:auto}
+.modal h3{font-size:1.9rem;margin:0 0 .4rem;letter-spacing:.14em;text-transform:uppercase}
+.modal p{color:var(--muted);margin:0 0 1.1rem}
+.modal .btn{padding:.65rem 1rem}
+.stack{display:flex;flex-direction:column;gap:.65rem}
+.row{display:flex;gap:.5rem}
 .row input{flex:1;min-width:0;text-transform:uppercase;letter-spacing:.3em;text-align:center;font-weight:700}
-.or{color:var(--muted);font-size:12px;letter-spacing:.14em;text-transform:uppercase;margin:4px 0}
-#menuErr{color:#ff9aa9;min-height:1.3em;margin:10px 0 0;font-size:13px}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:18px}
-.stats div{background:rgba(20,44,72,.8);border:1px solid var(--line);border-radius:10px;padding:10px 6px}
-.stats b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
-.stats small{color:var(--muted);font-size:11px;letter-spacing:.08em;text-transform:uppercase}
-.small{font-size:12px;color:var(--muted)} .small a{color:var(--muted)}
-#loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#07111f;z-index:20;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);transition:opacity .6s}
+.or{color:var(--muted);font-size:.78rem;letter-spacing:.14em;text-transform:uppercase;margin:.2rem 0}
+#menuErr{color:#ff9aa9;min-height:1.3em;margin:.6rem 0 0;font-size:.9rem}
+.rules{text-align:left;color:var(--muted);font-size:.84rem;margin:1rem 0 0;padding-left:1.1rem}
+.rules li{margin:.2rem 0}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin-bottom:1.1rem}
+.stats div{background:rgba(20,44,72,.8);border:1px solid var(--line);border-radius:.6rem;padding:.6rem .4rem}
+.stats b{display:block;font-size:1.4rem;font-variant-numeric:tabular-nums}
+.stats small{color:var(--muted);font-size:.72rem;letter-spacing:.08em;text-transform:uppercase}
+.small{font-size:.8rem;color:var(--muted)} .small a{color:var(--muted)}
+#photoBar{position:fixed;left:50%;bottom:max(1rem,env(safe-area-inset-bottom));transform:translateX(-50%);display:none;gap:.5rem;align-items:center;padding:.45rem .6rem;z-index:5;transition:opacity .4s}
+body.photo #photoBar{display:flex} body.photo.clean #photoBar{opacity:0}
+#photoBar span{color:var(--muted);font-size:.82rem;padding:0 .4rem}
+#loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#07111f;z-index:20;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);transition:opacity .8s}
 #loading.gone{opacity:0;pointer-events:none}
-@media (max-width:760px){
-  #bottom{flex-wrap:wrap;justify-content:space-between}
+@media (max-width:760px), (orientation:portrait){
+  #bottom{flex-wrap:wrap;justify-content:center}
   #place{order:-1;width:100%;max-width:none}
-  .mini{width:104px;height:104px}
-  .chips{display:none}
+  #fleetCard{width:auto;flex:1;min-width:0;align-self:stretch}
+  #fleetCard .mini{display:none}
+  #radarCard{width:min(58vw,40vh);margin-left:0}
   .brand b{display:none}
-  .btn,select{padding:5px 8px;font-size:12.5px}
-  #status{flex-direction:column;gap:2px;padding:7px 12px}
-  #status .dot{display:none}
-  .hint{display:none}
+  .btn,select{padding:.32rem .55rem;font-size:.88rem}
+  #status{flex-direction:column;gap:.1rem;padding:.45rem .8rem}
+  #status .dot,.hint{display:none}
+  body.placing #radarCard{display:none}
+  body.placing #fleetCard .mini{display:grid;max-width:38vh;margin:0 auto}
 }
-@media (prefers-reduced-motion:reduce){#status.enemy .dot{animation:none}}
+@media (max-height:520px) and (orientation:landscape){
+  #fleetCard .mini,#foe,.hint{display:none}
+  #fleetCard{width:clamp(9rem,20vw,13rem)}
+  #radarCard{width:min(26vw,50vh)}
+  #acts .btn{font-size:.78rem;padding:.28rem .2rem}
+  #status{margin-top:.3rem;padding:.3rem .8rem}
+  .hp{margin-bottom:.18rem;font-size:.76rem}
+  .btn,select{padding:.25rem .5rem;font-size:.85rem}
+  .brand b{display:none}
+}
+@media (prefers-reduced-motion:reduce){#status.enemy .dot,#sweep{animation:none}}
 </style>
 </head>
 <body>
-<canvas id="scene" aria-label="3D view of the battle. Use the small grids in the corners to place ships and fire with the keyboard."></canvas>
+<canvas id="scene" aria-label="3D view of the battle. Use the radar grid to choose targets and the fleet grid to place and move ships."></canvas>
 <div id="grade"></div>
 <div id="vignette"></div>
+<div id="bars"><i></i><i></i></div>
 
 <div id="hud">
   <div id="top">
@@ -129,11 +175,12 @@ select option{background:#0f2238}
       <option value="hard">Admiral (hard)</option>
     </select>
     <select id="mode" aria-label="Rules">
-      <option value="classic">Classic: 1 shot per turn</option>
+      <option value="classic">Classic: 1 action per turn</option>
       <option value="salvo">Salvo: 1 shot per ship afloat</option>
     </select>
     <button class="btn" id="speedBtn" aria-pressed="false" title="Shorten shell flight and camera moves">Fast</button>
     <button class="btn" id="soundBtn" aria-pressed="true">Sound</button>
+    <button class="btn" id="photoBtn" title="Hide the interface and move the camera freely (P)">Photo</button>
     <button class="btn" id="menuBtn">Menu</button>
   </div>
 
@@ -141,10 +188,10 @@ select option{background:#0f2238}
   <div id="spacer"></div>
 
   <div id="bottom">
-    <section class="card glass" aria-label="Your fleet">
+    <section class="card glass" id="fleetCard" aria-label="Your fleet">
       <h2>Your fleet <span id="playerCount"></span></h2>
+      <div id="health"></div>
       <div class="mini" id="playerMini"></div>
-      <div class="chips" id="playerChips"></div>
     </section>
     <section id="place" class="glass" aria-label="Fleet placement">
       <div id="dock"></div>
@@ -152,22 +199,35 @@ select option{background:#0f2238}
         <button class="btn" id="rotateBtn">Rotate (R)</button>
         <button class="btn" id="randomBtn">Randomize</button>
         <button class="btn" id="clearBtn">Clear</button>
+        <button class="btn" id="cancelBtn">Cancel move</button>
         <button class="btn primary" id="startBtn" disabled>Start battle</button>
       </div>
-      <p class="hint">Pick a ship, then click the sea grid to place it. Click a placed ship to move it.</p>
+      <p class="hint" id="placeHint"></p>
     </section>
-    <section class="card glass" aria-label="Enemy fleet" style="margin-left:auto">
-      <h2>Enemy fleet <span id="enemyCount"></span></h2>
-      <div class="mini" id="enemyMini"></div>
-      <div class="chips" id="enemyChips"></div>
+    <section class="card glass" id="radarCard" aria-label="Radar">
+      <h2>Radar <span id="enemyCount"></span></h2>
+      <div id="radar"><div id="sweep"></div><div id="radarGrid"></div></div>
+      <div id="acts">
+        <button class="btn" id="fireBtn" aria-pressed="true">Guns</button>
+        <button class="btn" id="airBtn" aria-pressed="false">Air ×2</button>
+        <button class="btn" id="moveBtn" aria-pressed="false">Move</button>
+      </div>
+      <div id="foe"></div>
     </section>
   </div>
+</div>
+
+<div id="photoBar" class="glass">
+  <span>Drag to look, scroll or pinch to zoom</span>
+  <button class="btn primary" id="shotBtn">Save image</button>
+  <button class="btn" id="cleanBtn" title="Hide this bar for a clean screen grab; tap anywhere to bring it back">Hide bar</button>
+  <button class="btn" id="photoExit">Exit</button>
 </div>
 
 <div class="overlay" id="menu" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
   <div class="modal">
     <h3 id="menuTitle">Broadside</h3>
-    <p>Place your fleet, trade fire across open sea, and sink every enemy ship.</p>
+    <p>The enemy is beyond the horizon. You fight by radar.</p>
     <div class="stack">
       <button class="btn primary" id="soloBtn">Solo battle vs computer</button>
       <div class="or">or play a friend online</div>
@@ -175,7 +235,14 @@ select option{background:#0f2238}
       <div class="row"><input id="joinCode" maxlength="4" placeholder="CODE" aria-label="4-letter room code" autocomplete="off" autocapitalize="characters"><button class="btn" id="joinBtn">Join</button></div>
     </div>
     <p id="menuErr" role="alert"></p>
-    <p class="small" style="margin:6px 0 0"><a href="classic.html">Classic 2D version</a></p>
+    <ul class="rules">
+      <li>Fire at any square. A radar blip is the only sign of a hit.</li>
+      <li>Every ship has health equal to its length. Left alone for 3 turns, it starts repairing.</li>
+      <li>Move a ship up to 3 squares instead of firing. It uses your turn.</li>
+      <li>Two air strikes per game. Bombs do double damage on the square you pick.</li>
+      <li>Miss 5 times in a row and your radar reveals one enemy square.</li>
+    </ul>
+    <p class="small" style="margin:.8rem 0 0"><a href="classic.html">Classic 2D version</a></p>
   </div>
 </div>
 
@@ -193,6 +260,6 @@ select option{background:#0f2238}
 </div>
 
 <div id="loading">Making ready for sea…</div>
-<script type="module" src="game.js"></script>
+<script type="module" src="main.js"></script>
 </body>
 </html>
