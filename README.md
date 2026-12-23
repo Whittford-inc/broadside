@@ -2,7 +2,9 @@
 
 A 3D naval battle for the browser, fought beyond the horizon. You see your own fleet riding the swell at dusk; the enemy is out of sight, and your radar scope is the only thing that tells you whether a salvo landed.
 
-**Play:** https://whittford-inc.github.io/broadside/
+**[Play it now](https://whittford-inc.github.io/broadside/)** · no install, no account
+
+![A fleet at dusk with the radar scope on the right](docs/battle.jpg)
 
 ## How it plays
 
@@ -39,6 +41,8 @@ All players connect to free public MQTT brokers over WebSocket and meet on a top
 
 ## Code
 
+Plain JavaScript modules and WebGL, with no framework, build step or server.
+
 - `main.js` rules, battle flow, scene, effects, HUD, online protocol
 - `ships.js` warships built in code: lofted hulls, turrets, masts, rails, painted textures
 - `ocean.js` the sea: three.js Water (MIT) extended with rolling swell and crest foam
@@ -46,4 +50,16 @@ All players connect to free public MQTT brokers over WebSocket and meet on a top
 - `classic.html` the original lightweight 2D game
 - `vendor/` three.js (MIT)
 
-No build step. To run locally, serve the folder over HTTP (`python3 -m http.server 8000`).
+## Run it locally
+
+```sh
+git clone https://github.com/Whittford-inc/broadside.git
+cd broadside
+python3 -m http.server 8000
+```
+
+Then open <http://localhost:8000>.
+
+## Credits
+
+Built with [three.js](https://threejs.org), used under the MIT license ([vendor/THREE-LICENSE](vendor/THREE-LICENSE)).
