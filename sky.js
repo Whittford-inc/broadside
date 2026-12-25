@@ -47,13 +47,13 @@ export function createSky(renderer, { base = 'assets/', big = true, onProgress =
   };
   const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blank.needsUpdate = true; U.weather.value = blank; U.atmo.value.needsUpdate = true;
 
-  /* the dome, drawn behind everything */
+  /* the dome: at the far end of the depth range and drawn after the sea and the ships, so only the sky that shows is worked out */
   const dome = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({
-    uniforms: U, side: THREE.BackSide, depthWrite: false, depthTest: false,
+    uniforms: U, side: THREE.BackSide, depthWrite: false,
     vertexShader: 'varying vec3 vDir; void main(){ vDir = position; mat4 v = viewMatrix; v[3] = vec4(0.0, 0.0, 0.0, 1.0); vec4 p = projectionMatrix * v * vec4(position * 500.0, 1.0); gl_Position = p.xyww; }',
     fragmentShader: `${SKY} ${noise} void main(){ vec3 c = skyAt(normalize(vDir), 1.0); gl_FragColor = vec4(c * (1.0 + grain(gl_FragCoord.xy) * 0.02), 1.0); }`,
   }));
-  dome.frustumCulled = false; dome.renderOrder = -10; dome.layers.set(1);
+  dome.frustumCulled = false; dome.renderOrder = 5; dome.layers.set(1);
 
   /* the far coast */
   const coast = new THREE.Group(), coastTex = COASTS.map(() => ({ value: blank }));

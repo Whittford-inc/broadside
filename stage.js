@@ -58,7 +58,7 @@ const rim = new THREE.DirectionalLight(new THREE.Color().setRGB(1, .52, .22), 2.
 const foamTex = new THREE.TextureLoader().load('assets/foam.webp'); foamTex.wrapS = foamTex.wrapT = THREE.RepeatWrapping; foamTex.colorSpace = THREE.NoColorSpace; foamTex.anisotropy = 4;
 const wakes = new Wakes(renderer, [512, 768, 1536][Q], foamTex);
 const sea = new Sea(renderer, { quality: Q, foamTex, envMap: sky.env, sunDir, sunColor: SUN_COLOR, keyDir, keyColor: new THREE.Vector3(KEY.r, KEY.g, KEY.b).multiplyScalar(3.2), ambient: sky.ambient });
-scene.add(sea);
+scene.add(sea); sea.renderOrder = 1;
 const fx = createFX(renderer, scene, { small: Q < 2, keyDir, keyCol: new THREE.Vector3(KEY.r, KEY.g, KEY.b).multiplyScalar(3.6), ambient: sky.ambient });
 setDetail(Q); preload();
 // two moving lights: one for the latest blast, one for the fire that matters most
@@ -76,7 +76,7 @@ const seaMat = (color, line, fill = line) => new THREE.ShaderMaterial({ // fill 
     void main(){vec2 d=abs(vUv-.5)*2.;float e=max(d.x,d.y),w=fwidth(e);gl_FragColor=vec4(color,mix(ink.x,ink.y,smoothstep(.94-w,.94+w,e)));}`,
 });
 const gridGroup = new THREE.Group(); gridGroup.visible = false; scene.add(gridGroup);
-export const showGrid = on => { gridGroup.visible = on; sea.renderOrder = on ? -2 : 0; };
+export const showGrid = on => { gridGroup.visible = on; sea.renderOrder = on ? -2 : 1; }; // after the ships as a rule, before the lines painted on it
 {
   const pts = [], SUB = 80;
   for (let k = 0; k <= N; k++){
