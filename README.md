@@ -1,37 +1,48 @@
 # Broadside
 
-A 3D naval battle for the browser, fought beyond the horizon. You see your own fleet riding the swell at dusk; the enemy is out of sight, and your radar scope is the only thing that tells you whether a salvo landed.
+A 3D naval battle for the browser, fought beyond the horizon. You see your own fleet riding the swell at dusk; the enemy is out of sight, and your radar is the only thing that tells you whether a salvo landed.
 
-**[Play it now](https://whittford-inc.github.io/broadside/)** · no install, no account
+**[Play it now](https://whittford-inc.github.io/broadside/)** on a phone, laptop or TV. No install, no account.
 
-![The flagship comes on at dusk, storm to port and sunset to starboard](docs/title.jpg)
+![The title screen: the flagship comes on at dusk, storm to port and sunset to starboard](docs/title.jpg)
 
 ## How it plays
 
-![In battle: your fleet ahead, the enemy only on the radar scope](docs/battle.jpg)
+![In battle: your fleet ahead, your own chart on the left, the radar on the right](docs/battle.jpg)
 
-- **Fire by radar.** Pick any square on the scope. A blip means a hit; nothing means open water. Marks fade as they age, because ships move.
-- **Health.** Each ship's health equals its length. A ship left alone for 3 of its owner's turns starts repairing one point per turn.
-- **Manoeuvre.** Instead of firing, move one ship up to 3 squares (and turn it). It uses your turn.
-- **Air strikes.** Two per game. Bombs fall only on the square you choose and do double damage.
-- **Radar scan.** Miss 5 times in a row and one occupied enemy square is revealed.
-- **Sinking.** A ship at zero health breaks in two at the hit, burns and goes down. Submarines fire torpedoes; you see their wakes.
+Sink all five enemy ships before they sink yours. Each turn you do one thing: fire, or move a ship.
 
-Solo play has three computer opponents (Ensign, Captain, Admiral) that hunt by contact, chase ships that slip away and manoeuvre under fire.
+- **Fire by radar.** A bright blip is a hit and wrecks that part of the ship, so the hunt is for the rest of her. Marks stay on the radar until an enemy ship moves, then fade, because they may no longer be right.
+- **Health and repairs.** A ship's health is the parts she has left. Every three turns without a hit she repairs one. The radar turns the oldest hits hollow when that must have happened.
+- **Planes.** Two flights a battle. Each wrecks two parts at once, on the square you choose.
+- **Moves.** Three a battle, up to three squares, less for a ship that is badly damaged. The enemy learns that something moved, not what or where.
+- **Radar scan.** Miss five times in a row and the radar finds an enemy ship for you.
+- **Two sets of rules.** Classic is one shot a turn. Salvo is one shot for every ship you have afloat, all fired together, and takes about a third of the turns.
+- **Three opponents.** Ensign, Captain and Admiral play by the same rules as you and know only what their own radar has shown them.
+
+A solo battle is saved after every shot, so you can close the page and carry on later.
+
+## Controls
+
+![On a phone: aiming, moving a ship, and the enemy's turn](docs/phone.jpg)
+
+| | Touch | Mouse and keyboard | Controller or TV remote |
+|---|---|---|---|
+| Aim | Tap the radar, or slide to the square | Click, or arrow keys | Stick or arrows |
+| Fire | The Fire button, or tap the square again | Click the square again, or Space | A or OK |
+| Move a ship | Drag her on your chart; tap her to turn her | Drag her; R turns her | Y opens the chart; A turns her |
+| Look around | Drag the picture, pinch for binoculars | Drag, W A S D, scroll wheel | Right stick, triggers |
+
+Aiming and firing are separate steps, so a slip of the finger never costs a turn. That, sound, battle speed, camera shake, vibration, text size and graphics quality can all be changed in Settings.
 
 ## Online: 2 to 4 captains
 
-One player hosts and shares the 4-letter room code or invite link; up to three more join. Everyone places a fleet and presses Ready, then the host starts.
+One player creates a room and sends the invite. Everyone places a fleet and presses Ready, and the host starts.
 
-- **Turns** go round the table, one captain at a time.
-- **Free-for-all:** on your turn, pick which opponent's waters to fire into using the tabs above the radar. A captain whose fleet is sunk is out; the last fleet afloat wins.
-- **Teams:** the host can switch to teams (seats 1 and 3 against seats 2 and 4). You cannot fire on an ally, the sides alternate turns, and a side wins when every opposing fleet is gone.
-- Results of every shot are public, so hits by other captains also appear on your radar.
-- A captain who loses contact for 30 seconds is removed by the host so the game can continue.
-
-## Devices
-
-Phones (portrait and landscape), laptops and TVs. Mouse, touch and keyboard all work; the radar and fleet grids are focusable, so arrow keys and Enter are enough on a TV remote or keyboard.
+- **Free-for-all or two teams.** Captains take turns one at a time. In teams the sides alternate, and a side wins when every opposing fleet is gone.
+- **A turn clock** (30, 60 or 90 seconds, or off) keeps the battle moving.
+- **Dropped connections are not the end.** Reload the page or lose the signal and you pick up where you were. After 45 seconds of silence a fleet is withdrawn so the others can finish.
+- **If the host leaves,** the next captain takes over.
 
 ## How the picture is made
 
@@ -39,50 +50,61 @@ Everything on screen is original and generated by code in this repository. There
 
 ![A battleship breaks in two](docs/sinking.jpg)
 
-- **The fleet, to scale.** All five hulls are modelled in metres from a real class: Essex-class carrier (265.8 m), Nagato-class battleship (224.9 m), Atlanta-class cruiser (165.1 m), I-400-class submarine (122 m) and Fletcher-class destroyer (114.8 m). One board square is 57.4 m. Each ship is up to 94,000 triangles of turrets, bridges, rails, rigging and boats, with plated, weathered paint and shading baked from 420 light directions.
+- **The fleet, to scale.** All five hulls are modelled in metres from a real class: Essex-class carrier (265.8 m), Nagato-class battleship (224.9 m), Atlanta-class cruiser (165.1 m), I-400-class submarine (122 m) and Fletcher-class destroyer (114.8 m). One board square is 57.4 m. Each ship is up to 94,000 triangles of turrets, bridges, rails, rigging and boats, with plated, weathered paint and shading baked from 420 light directions. The ships on the chart and in the fleet display are drawn from the same models.
 - **The sea.** A wind-sea spectrum (JONSWAP) evolved by an FFT on the graphics chip, in three nested patches from 1 km swell to hand-sized ripples, at the ships' own scale. Foam is laid down where a crest folds over itself and stays behind to dissolve. Detail too small to see becomes roughness, so distant water never turns to glass. The surface is a geometry clipmap that reaches a curved horizon.
 - **Bow waves and wakes** follow Kelvin's ship-wave integral. Shells, torpedoes and sinking ships disturb the same water.
 - **The sky** is a ray-marched cloudscape over a scattering model of the air (Rayleigh, Mie, ozone), rendered ahead of time and packed into a 1 MB texture. The storm is lit from inside by lightning. The same sky lights the ships and is reflected by the sea.
 - **The far coast** is eroded terrain on its own layers, so it slides against the sky as the camera moves.
 - **Fire, smoke and splashes** are flipbooks of real 3D simulations, a gas solver and 1.5 million water droplets, relit by the scene.
-- **Damage.** Hits scorch the plating. At the end the hull tears along a ragged edge, with her inner decks showing.
-- **Camera.** Level with the horizon in battle; low off the flagship's bow on the title screen.
+- **Damage.** Fires burn at the parts that were hit. At the end the hull tears along a ragged edge, with her inner decks showing.
+- **Camera.** Level with the horizon in battle, standing wherever your fleet looks best; low off the flagship's bow on the title screen. The picture is composed for the part of the window the controls leave free.
 
-The game measures its own speed and lowers resolution, then effects, on slower devices. Add `?q=0`, `?q=1` or `?q=2` to the address to force the TV, phone or computer setting.
+The game times the graphics chip and lowers resolution, then effects, on slower devices. **Photo mode** hides the interface, lets you circle the fleet, and saves a PNG up to 4K wide.
 
-## Photo mode
+## How the rules were balanced
 
-Press **Photo** (or `P`) to hide the interface and orbit the camera freely. **Next ship** moves the camera along your fleet. **Save image** renders a PNG at up to 4K wide.
+The rules were tuned by playing thousands of games between the computer captain and a model of an ordinary player (`tools/sim/balance.mjs`). Two findings shaped them:
+
+- If any hit works again on the same square, 30% of all shots go straight back where the last one landed. Wrecking one part at a time brings the hunt back.
+- If moves are unlimited, a captain who runs from about a third of hits wins 85% of games, and two who both run never finish. Three moves a battle keeps dodging worth doing without letting it take over.
+
+| | Ensign | Captain | Admiral |
+|---|---|---|---|
+| Classic: the ordinary player wins | 98% | 52% | 15% |
+| Salvo: the ordinary player wins | 75% | 48% | 21% |
 
 ## How online play works
 
-All players connect to free public MQTT brokers over WebSocket and meet on a topic named after the room code (`net.js`). Each fleet stays on its owner's device. An attack is sent to its target, who publishes one numbered result record; every device applies the records in order, so all of them agree on whose turn it is. There is no server to run. The brokers are public, so treat room codes as casual, not private.
+Players connect to free public MQTT brokers over WebSocket and meet on a topic named after the room code. Each fleet stays on its owner's device. An attack is sent to its target, who publishes one numbered result; every device applies the results in order, so all of them agree whose turn it is. There is no server to run. The brokers are public and results are taken on trust, so treat it as a game among friends, not a tournament.
 
 ## Code
 
-Plain JavaScript modules and WebGL, with no framework, build step or server.
+Plain JavaScript modules and WebGL 2, with no framework, build step or server.
 
-- `main.js` rules, battle flow, scene, camera, HUD, online protocol
-- `ocean.js` the simulated sea, foam, wakes and reflections
-- `sky.js` sky, lightning and far coast
-- `ships.js` the five warships and the aircraft; `yard.js` the modelling tools they are built with
-- `fx.js` fire, smoke, explosions and splashes
-- `assets/` baked textures and shading, about 5 MB; a phone downloads about half of it
-- `tools/bake/` the programs that produce `assets/`: `./tools/bake/bake.sh` rebuilds everything
-- `net.js` dependency-free MQTT relay client
-- `classic.html` the original lightweight 2D game
-- `vendor/` three.js (MIT)
-
-## Run it locally
+| File | What it does |
+|---|---|
+| `rules.js` | Boards, shots, repairs, moves. No screen, no sound |
+| `captain.js` | The computer opponent |
+| `main.js` | The battle: turns, controls, menus, saving |
+| `boards.js` | The radar and the chart |
+| `online.js`, `net.js` | Rooms, and the dependency-free MQTT client under them |
+| `stage.js` | The 3D scene, camera and photo mode |
+| `ocean.js`, `sky.js`, `fx.js` | Sea, sky and coast, fire and smoke |
+| `ships.js`, `yard.js` | The warships, and the tools they are modelled with |
+| `input.js`, `sound.js`, `prefs.js`, `icons.js` | Keyboard, remote and controller; synthesized sound; saved settings; icons |
+| `assets/` | Baked textures and shading, about 5 MB, of which a phone downloads about half |
+| `tools/bake/` | The programs that produce `assets/` |
+| `tools/test/`, `tools/sim/` | Tests for the rules, and the balance simulation |
+| `classic.html` | The original lightweight 2D game |
 
 ```sh
 git clone https://github.com/Whittford-inc/broadside.git
 cd broadside
-python3 -m http.server 8000
+python3 -m http.server 8000              # then open http://localhost:8000
+node --test tools/test/rules.test.mjs    # the rules
+node tools/sim/balance.mjs               # the balance, about 15 seconds
 ```
-
-Then open <http://localhost:8000>.
 
 ## Credits
 
-Built with [three.js](https://threejs.org), used under the MIT license ([vendor/THREE-LICENSE](vendor/THREE-LICENSE)).
+[three.js](https://threejs.org) under the MIT license ([vendor/THREE-LICENSE](vendor/THREE-LICENSE)). The typeface is [National Park](https://github.com/benhoepner/National-Park) under the SIL Open Font License ([assets/national-park-OFL.txt](assets/national-park-OFL.txt)).

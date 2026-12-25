@@ -10,7 +10,7 @@
  *   - Bow waves come from Kelvin's ship-wave integral; wakes, shell rings and torpedo tracks share one map.
  *   - The mesh is a geometry clipmap: nested rings around the camera, each blending into the next without seams.
  *   - Ships are reflected by a mirrored render of the scene; the sky by the baked sky itself.                    */
-import * as THREE from 'three';
+import * as THREE from './vendor/three.module.min.js';
 
 export const METRES = 114.8 / 20;              // one world unit, see ships.js
 const G = 9.81, TAU = Math.PI * 2, LOOP = 1200; // the sea repeats after 20 minutes

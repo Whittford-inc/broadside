@@ -7,7 +7,7 @@ const BROKERS = [
   'wss://broker.hivemq.com:8884/mqtt',
   'wss://broker.emqx.io:8084/mqtt',
 ];
-const PREFIX = 'broadside-live/v1/';
+const PREFIX = 'broadside-live/v2/'; // the number changes with the rules, so old and new copies of the game never meet
 const te = new TextEncoder(), td = new TextDecoder();
 
 export function makeCode(){
@@ -17,7 +17,7 @@ export function makeCode(){
 }
 export const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
 
-const rid = () => Math.random().toString(36).slice(2, 12);
+export const rid = () => Math.random().toString(36).slice(2, 12);
 function cat(...parts){
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let o = 0; for (const p of parts){ out.set(p, o); o += p.length; }
@@ -28,16 +28,25 @@ function str(s){ const b = te.encode(s); return cat(new Uint8Array([b.length >> 
 const packet = (hdr, body) => cat(new Uint8Array([hdr]), remLen(body.length), body);
 
 function mqtt(url, topic, onText, onState){
-  let ws, open = false, dead = false, ping, retry, buf = new Uint8Array(0);
+  let ws, open = false, dead = false, ping, retry, heard = 0, buf = new Uint8Array(0);
   function connect(){
-    if (dead) return;
-    try { ws = new WebSocket(url, ['mqtt']); } catch (e) { retry = setTimeout(connect, 4000); return; }
-    ws.binaryType = 'arraybuffer';
-    ws.onopen = () => ws.send(packet(0x10, cat(str('MQTT'), new Uint8Array([4, 2, 0, 60]), str('bs_' + rid()))));
-    ws.onmessage = ev => { buf = cat(buf, new Uint8Array(ev.data)); parse(); };
-    ws.onclose = () => { const was = open; open = false; clearInterval(ping); if (was) onState(); if (!dead) retry = setTimeout(connect, 2500); };
-    ws.onerror = () => { try { ws.close(); } catch (e) {} };
+    if (dead) return; clearTimeout(retry); buf = new Uint8Array(0); heard = Date.now();
+    let me; try { me = ws = new WebSocket(url, ['mqtt']); } catch (e) { retry = setTimeout(connect, 4000); return; }
+    me.binaryType = 'arraybuffer';
+    me.onopen = () => me.send(packet(0x10, cat(str('MQTT'), new Uint8Array([4, 2, 0, 60]), str('bs_' + rid()))));
+    me.onmessage = ev => { if (me !== ws) return; heard = Date.now(); buf = cat(buf, new Uint8Array(ev.data)); parse(); };
+    me.onclose = () => { if (me === ws) lost(2500); };
+    me.onerror = () => { try { me.close(); } catch (e) {} };
   }
+  function lost(wait){ // drop this connection, whatever it thinks of itself, and make another
+    const was = open, old = ws; ws = null; open = false; clearInterval(ping); clearTimeout(retry); try { old && old.close(); } catch (e) {}
+    if (was) onState(); if (!dead) retry = setTimeout(connect, wait);
+  }
+  // A phone that changes network can be left holding a connection that looks open and is dead. Everything sent to the room
+  // comes back to the sender too, so a few seconds of silence means exactly that.
+  const watch = setInterval(() => { if (!ws) return; const quiet = Date.now() - heard; if (quiet > (open ? 7000 : 10000)) lost(200); }, 1500);
+  const awake = () => { if (ws && Date.now() - heard > 3000) lost(50); else if (!ws && !dead) connect(); };
+  addEventListener('online', awake); document.addEventListener('visibilitychange', () => { if (!document.hidden) awake(); });
   function parse(){
     for (;;){
       if (buf.length < 2) return;
@@ -61,8 +70,8 @@ function mqtt(url, topic, onText, onState){
   connect();
   return {
     isOpen: () => open,
-    publish(text){ if (open) try { ws.send(packet(0x30, cat(str(topic), te.encode(text)))); } catch (e) {} },
-    close(){ dead = true; clearTimeout(retry); clearInterval(ping); try { ws.send(new Uint8Array([0xe0, 0])); } catch (e) {} try { ws.close(); } catch (e) {} },
+    publish(text){ if (open && ws) try { ws.send(packet(0x30, cat(str(topic), te.encode(text)))); } catch (e) {} },
+    close(){ dead = true; clearTimeout(retry); clearInterval(ping); clearInterval(watch); removeEventListener('online', awake); try { ws.send(new Uint8Array([0xe0, 0])); } catch (e) {} try { ws.close(); } catch (e) {} },
   };
 }
 
@@ -74,8 +83,8 @@ function local(topic, onText, onState){
   return { isOpen: () => true, publish: t => bc.postMessage(t), close: () => bc.close() };
 }
 
-export function createRelay(code, onMessage, onState){
-  const id = rid(), topic = PREFIX + code, seen = new Set();
+export function createRelay(code, onMessage, onState, id = rid()){
+  const topic = PREFIX + code, seen = new Set();
   const q = new URLSearchParams(location.search);
   const devHost = ['localhost', '127.0.0.1', ''].includes(location.hostname);
   let urls = BROKERS;
@@ -90,7 +99,7 @@ export function createRelay(code, onMessage, onState){
   };
   const state = () => onState && onState(links.some(l => l.isOpen()));
   const links = q.get('relay') === 'local' ? [local(topic, handle, state)] : urls.map(u => mqtt(u, topic, handle, state));
-  let n = 0;
+  let n = Date.now(); // keeps counting up across a reload, so nobody takes a returning captain's messages for old ones
   return {
     id,
     connected: () => links.some(l => l.isOpen()),

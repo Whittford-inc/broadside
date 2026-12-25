@@ -3,277 +3,166 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Broadside — naval battle</title>
-<meta name="description" content="Broadside: a 3D naval battle fought beyond the horizon. Fire by radar, launch air strikes, manoeuvre your fleet, and sink the enemy. Solo or online.">
-<meta name="theme-color" content="#07111f">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a1626'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='%2338d6c4' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23ff4d6a'/%3E%3C/svg%3E">
-<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<style>
-:root{
-  --glass:rgba(6,14,26,.62); --glass2:rgba(15,34,56,.85); --line:rgba(150,185,220,.22); --line2:rgba(150,195,235,.5);
-  --text:#eaf2fa; --muted:#a9bdd0; --accent:#38d6c4; --hit:#ff4d6a; --scan:#ffd166; --radar:#5dffb0; --ok:#5dd39e;
-}
-*{box-sizing:border-box}
-html{font-size:clamp(13px,.55vw + .55vh + 5px,24px)}
-html,body{margin:0;height:100%;overflow:hidden;background:#07111f;color:var(--text);
-  font:1rem/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
-#scene{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-#grade{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,transparent 52%,rgba(3,6,18,.6) 100%)}
-#vignette{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .9s;background:radial-gradient(ellipse at center,transparent 45%,rgba(255,40,60,.55) 100%)}
-#vignette.on{opacity:1;transition:opacity .08s}
-#bars{position:fixed;inset:0;pointer-events:none}
-#bars i{position:absolute;left:0;right:0;height:0;background:#000;transition:height .7s ease}
-#bars i:first-child{top:0}#bars i:last-child{bottom:0}
-body.cine #bars i{height:9vh}
-#hud{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;transition:opacity .5s;
-  padding:max(.7rem,env(safe-area-inset-top)) max(.8rem,env(safe-area-inset-right)) max(.7rem,env(safe-area-inset-bottom)) max(.8rem,env(safe-area-inset-left))}
-body.cine #hud{opacity:0}
-body.photo #hud,body.photo #grade{display:none}
-#hud>*{pointer-events:auto}
-.glass{background:var(--glass);border:1px solid var(--line);border-radius:.85rem;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
-#top{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;pointer-events:none}
-#top>*{pointer-events:auto}
-.brand{display:flex;align-items:center;gap:.55rem;padding:.4rem .8rem;margin-right:auto}
-.brand svg{width:1.5rem;height:1.5rem}
-.brand b{letter-spacing:.22em;text-transform:uppercase;font-size:.95rem}
-select,button,input{font:inherit;color:inherit}
-.btn,select,input{background:var(--glass);border:1px solid var(--line);border-radius:.6rem;padding:.4rem .75rem;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
-select option{background:#0f2238}
-.btn{cursor:pointer;transition:border-color .15s,background .15s}
-.btn:hover{border-color:var(--line2);background:var(--glass2)}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:#04241f;font-weight:700}
-.btn.primary:hover{background:#63e8d9}
-.btn:disabled{opacity:.42;cursor:not-allowed}
-.btn[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
-:focus-visible{outline:2px solid #7cc0ff;outline-offset:2px}
-#status{align-self:center;margin-top:.7rem;padding:.55rem 1.1rem;display:flex;align-items:center;gap:.7rem;max-width:min(94vw,52rem);text-align:center}
-#status .dot{width:.6rem;height:.6rem;border-radius:50%;background:var(--accent);flex:none}
-#status.enemy .dot{background:var(--hit);animation:blink 1s infinite}
-@keyframes blink{50%{opacity:.3}}
-#statusText{font-weight:650}
-#logText{color:var(--muted);font-size:.92rem}
-#spacer{flex:1;pointer-events:none!important}
-#bottom{display:flex;align-items:flex-end;gap:.7rem;pointer-events:none}
-#bottom>*{pointer-events:auto}
-.card{padding:.65rem}
-.card h2{margin:0 0 .45rem;font-size:.72rem;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:600;display:flex;justify-content:space-between;gap:.8rem}
-.card h2 span{color:var(--text)}
-#fleetCard{width:clamp(11rem,17vw,19rem)}
-.hp{display:grid;grid-template-columns:1fr auto;gap:.1rem .6rem;align-items:center;margin-bottom:.38rem;font-size:.82rem}
-.hp .segs{grid-column:1/3;display:flex;gap:2px;height:.42rem}
-.hp .segs i{flex:1;border-radius:2px;background:rgba(255,255,255,.14)}
-.hp .segs i.on{background:var(--ok)} .hp.hurt .segs i.on{background:#ffd166} .hp.crit .segs i.on{background:var(--hit)}
-.hp small{color:var(--muted);font-size:.72rem}
-.hp.sunk{opacity:.5;text-decoration:line-through}
-.hp.fix small{color:var(--ok)}
-.mini{display:grid;grid-template-columns:repeat(10,1fr);gap:1px;aspect-ratio:1;width:100%}
-.mini button{border:0;padding:0;background:rgba(40,80,120,.5);border-radius:1.5px;min-width:0;cursor:default}
-.mini.live button{cursor:pointer}
-.mini button.ship{background:#aebccb} .mini button.dmg{background:#ffb199}
-.mini button.inc-miss{box-shadow:inset 0 0 0 2px rgba(255,255,255,.55)}
-.mini button.inc-hit{box-shadow:inset 0 0 0 2px var(--hit)}
-.mini button.ok{background:var(--accent)} .mini button.bad{background:var(--hit)}
-#radarCard{width:min(clamp(14rem,24vw,27rem),50vh);margin-left:auto}
-#radar{position:relative;aspect-ratio:1;border-radius:.5rem;overflow:hidden;background:radial-gradient(circle at 50% 50%,#083226 0%,#04150f 75%);border:1px solid rgba(93,255,176,.3)}
-#radar::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:2;
-  background:repeating-radial-gradient(circle at 50% 50%,transparent 0 16.4%,rgba(93,255,176,.16) 16.5% 16.9%)}
-#sweep{position:absolute;inset:-25%;pointer-events:none;z-index:2;border-radius:50%;
-  background:conic-gradient(from 0deg,rgba(93,255,176,0) 0deg,rgba(93,255,176,0) 300deg,rgba(93,255,176,.34) 359deg,rgba(93,255,176,0) 360deg);animation:spin 4s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-#radarGrid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(10,1fr);grid-template-rows:repeat(10,1fr);z-index:1}
-#radarGrid button{border:0;padding:0;background:transparent;box-shadow:inset 0 0 0 .5px rgba(93,255,176,.16);position:relative;cursor:default;min-width:0}
-#radar.live #radarGrid button{cursor:crosshair}
-#radar.live #radarGrid button:hover,#radar.live #radarGrid button:focus-visible{background:rgba(93,255,176,.28)}
-#radarGrid button::after{content:"";position:absolute;inset:26%;border-radius:50%;opacity:0}
-#radarGrid button.hit::after{opacity:var(--o,1);background:var(--radar);box-shadow:0 0 .6rem var(--radar)}
-#radarGrid button.scan::after{opacity:var(--o,1);background:transparent;border:2px solid var(--scan);box-shadow:0 0 .6rem var(--scan);inset:16%}
-#radarGrid button.miss::after{opacity:var(--o,1);inset:42%;background:rgba(255,255,255,.55)}
-#radarGrid button.sunk::after{opacity:var(--o,1);inset:20%;border-radius:2px;background:var(--hit)}
-#radarGrid button.ping::before{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid var(--radar);animation:ping 1.3s ease-out 2}
-@keyframes ping{from{transform:scale(.3);opacity:1}to{transform:scale(3.2);opacity:0}}
-#foeTabs{display:none;gap:.3rem;margin-bottom:.45rem}
-#foeTabs .btn{flex:1;padding:.3rem .2rem;font-size:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#acts{display:flex;gap:.4rem;margin-top:.5rem}
-#acts .btn{flex:1;padding:.42rem .3rem;font-size:.86rem;white-space:nowrap}
-#foe{display:flex;flex-wrap:wrap;gap:.3rem .7rem;margin-top:.5rem;font-size:.76rem;color:var(--muted)}
-#foe .sunk{text-decoration:line-through;color:var(--hit)}
-#place{margin:0 auto;padding:.65rem .8rem;max-width:36rem}
-#dock{display:flex;flex-wrap:wrap;gap:.4rem;justify-content:center}
-#dock .btn{display:flex;align-items:center;gap:.45rem;font-size:.86rem;padding:.32rem .6rem}
-#dock .btn.placed{opacity:.5}
-#dock .btn.selected{border-color:var(--accent);box-shadow:0 0 0 2px rgba(56,214,196,.25);opacity:1}
-#dock .pips{display:flex;gap:2px}
-#dock .pips i{width:.5rem;height:.5rem;border-radius:2px;background:#aebccb}
-#placeBtns{display:flex;flex-wrap:wrap;gap:.4rem;justify-content:center;margin-top:.5rem}
-.hint{color:var(--muted);font-size:.8rem;text-align:center;margin:.5rem 0 0}
-#roomChip{display:none;align-items:center;gap:.5rem;padding:.3rem .4rem .3rem .8rem}
-#roomChip b{letter-spacing:.18em}
-#roomChip .btn{padding:.2rem .6rem;font-size:.85rem}
-.overlay{position:fixed;inset:0;background:rgba(4,10,19,.5);display:none;align-items:center;justify-content:center;padding:1.2rem;z-index:10;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
-.overlay.show{display:flex}
-.modal{background:rgba(10,24,42,.9);border:1px solid var(--line2);border-radius:1.1rem;padding:1.7rem;max-width:28rem;width:100%;text-align:center;max-height:94vh;overflow:auto}
-.modal h3{font-size:1.9rem;margin:0 0 .4rem;letter-spacing:.14em;text-transform:uppercase}
-.modal p{color:var(--muted);margin:0 0 1.1rem}
-.modal .btn{padding:.65rem 1rem}
-.stack{display:flex;flex-direction:column;gap:.65rem}
-.row{display:flex;gap:.5rem}
-.row input{flex:1;min-width:0;text-transform:uppercase;letter-spacing:.3em;text-align:center;font-weight:700}
-.or{color:var(--muted);font-size:.78rem;letter-spacing:.14em;text-transform:uppercase;margin:.2rem 0}
-#menuErr{color:#ff9aa9;min-height:1.3em;margin:.6rem 0 0;font-size:.9rem}
-.rules{text-align:left;color:var(--muted);font-size:.84rem;margin:1rem 0 0;padding-left:1.1rem}
-.rules li{margin:.2rem 0}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin-bottom:1.1rem}
-.stats div{background:rgba(20,44,72,.8);border:1px solid var(--line);border-radius:.6rem;padding:.6rem .4rem}
-.stats b{display:block;font-size:1.4rem;font-variant-numeric:tabular-nums}
-.stats small{color:var(--muted);font-size:.72rem;letter-spacing:.08em;text-transform:uppercase}
-.small{font-size:.8rem;color:var(--muted)} .small a{color:var(--muted)}
-#photoBar{position:fixed;left:50%;bottom:max(1rem,env(safe-area-inset-bottom));transform:translateX(-50%);display:none;gap:.5rem;align-items:center;padding:.45rem .6rem;z-index:5;transition:opacity .4s}
-body.photo #photoBar{display:flex} body.photo.clean #photoBar{opacity:0}
-#photoBar span{color:var(--muted);font-size:.82rem;padding:0 .4rem}
-#loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#07111f;z-index:20;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);transition:opacity .8s}
-#loading.gone{opacity:0;pointer-events:none}
-/* the title screen: the fleet is the picture, the menu stands beside it */
-body.menu #hud{opacity:0;pointer-events:none}
-#menu{justify-content:flex-start;padding-left:clamp(1.2rem,5vw,6rem);backdrop-filter:none;-webkit-backdrop-filter:none;background:linear-gradient(90deg,rgba(4,10,19,.66),rgba(4,10,19,.28) 32rem,rgba(4,10,19,0) 54rem)}
-#menu .modal{max-width:24rem;background:rgba(8,18,32,.58);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-@media (max-aspect-ratio:5/4){#menu{justify-content:center;align-items:flex-end;padding-left:1.2rem;background:linear-gradient(0deg,rgba(4,10,19,.86),rgba(4,10,19,.32) 62%,rgba(4,10,19,0) 80%)}#menu .modal{max-width:28rem;max-height:58vh}}
-@media (max-width:760px), (orientation:portrait){
-  #bottom{flex-wrap:wrap;justify-content:center}
-  #place{order:-1;width:100%;max-width:none}
-  #fleetCard{width:auto;flex:1;min-width:0;align-self:stretch}
-  #fleetCard .mini{display:none}
-  #radarCard{width:min(58vw,40vh);margin-left:0}
-  .brand b{display:none}
-  .btn,select{padding:.32rem .55rem;font-size:.88rem}
-  #status{flex-direction:column;gap:.1rem;padding:.45rem .8rem}
-  #status .dot,.hint{display:none}
-  body.placing #radarCard{display:none}
-  body.placing #fleetCard .mini{display:grid;max-width:38vh;margin:0 auto}
-}
-@media (max-height:520px) and (orientation:landscape){
-  #fleetCard .mini,#foe,.hint{display:none}
-  #fleetCard{width:clamp(9rem,20vw,13rem)}
-  #radarCard{width:min(26vw,50vh)}
-  #acts .btn{font-size:.78rem;padding:.28rem .2rem}
-  #status{margin-top:.3rem;padding:.3rem .8rem}
-  .hp{margin-bottom:.18rem;font-size:.76rem}
-  .btn,select{padding:.25rem .5rem;font-size:.85rem}
-  .brand b{display:none}
-}
-@media (prefers-reduced-motion:reduce){#status.enemy .dot,#sweep{animation:none}}
-</style>
+<title>Broadside</title>
+<meta name="description" content="A 3D naval battle fought beyond the horizon. Find the enemy by radar, send in aircraft, keep your fleet moving. Solo, or online with 2 to 4 captains.">
+<meta name="theme-color" content="#1b252e">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Broadside">
+<meta property="og:description" content="A naval battle fought beyond the horizon. 2 to 4 captains, in the browser.">
+<meta property="og:image" content="https://whittford-inc.github.io/broadside/docs/title.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="preload" href="assets/national-park.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
 </head>
-<body>
-<canvas id="scene" aria-label="3D view of the battle. Use the radar grid to choose targets and the fleet grid to place and move ships."></canvas>
-<div id="grade"></div>
-<div id="vignette"></div>
-<div id="bars"><i></i><i></i></div>
+<body class="menu">
+<canvas id="scene" aria-label="The battle in 3D. Everything you need to play is on the radar and on the chart of your own waters."></canvas>
+<div id="shade"></div>
+<div id="hurt"></div>
+<div id="bars"><i></i><i></i><span id="skipNote"></span></div>
 
-<div id="hud">
-  <div id="top">
-    <div class="brand glass">
-      <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="24" fill="none" stroke="#38d6c4" stroke-width="4"/><path d="M32 4v12M32 48v12M4 32h12M48 32h12" stroke="#38d6c4" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="32" r="6" fill="#ff4d6a"/></svg>
-      <b>Broadside</b>
+<section id="title" aria-labelledby="brand">
+  <h1 id="brand">Broadside</h1>
+  <p id="tagline">The enemy is over the horizon. Hunt by radar.</p>
+  <p id="notice" role="alert" hidden></p>
+  <nav id="home" class="list" aria-label="Main menu">
+    <button id="resumeBtn" hidden><b>Continue battle</b><small id="resumeNote"></small></button>
+    <button id="soloBtn"><b>New battle</b><small>Against the computer</small></button>
+    <button id="friendsBtn"><b>Play with friends</b><small>Online, 2 to 4 captains</small></button>
+    <button id="howBtn"><b>How to play</b></button>
+    <button id="setBtn"><b>Settings</b></button>
+  </nav>
+  <form id="solo" class="pane" hidden>
+    <h2>New battle</h2>
+    <fieldset class="choice" id="skillPick"><legend>Your opponent</legend>
+      <label><input type="radio" name="skill" value="0"><span><b>Ensign</b><small>Learning the job. Guesses a lot and never moves.</small></span></label>
+      <label><input type="radio" name="skill" value="1"><span><b>Captain</b><small>A fair fight.</small></span></label>
+      <label><input type="radio" name="skill" value="2"><span><b>Admiral</b><small>Forgets nothing. Expect to lose.</small></span></label>
+    </fieldset>
+    <fieldset class="choice two" id="modePick"><legend>Rules</legend>
+      <label><input type="radio" name="mode" value="classic"><span><b>Classic</b><small>One shot a turn</small></span></label>
+      <label><input type="radio" name="mode" value="salvo"><span><b>Salvo</b><small>One shot per ship afloat. Much quicker.</small></span></label>
+    </fieldset>
+    <div class="keys"><button type="button" class="key back">Back</button><button class="key go">Place your fleet</button></div>
+  </form>
+  <div id="friends" class="pane" hidden>
+    <h2>Play with friends</h2>
+    <label class="field-row"><span>Your name</span><input id="nameBox" maxlength="14" autocomplete="nickname" placeholder="Captain" enterkeyhint="done"></label>
+    <button id="hostBtn" class="key go wide">Create a room</button>
+    <form id="joinForm" class="field-row"><label for="codeBox">Or join one</label><span class="join"><input id="codeBox" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" enterkeyhint="go"><button class="key">Join</button></span></form>
+    <div class="keys"><button type="button" class="key back">Back</button></div>
+  </div>
+  <p id="foot"><span id="score"></span><button id="fullBtn" class="text" hidden>Full screen</button><a href="classic.html">Classic 2D version</a></p>
+</section>
+
+<main id="hud">
+  <header id="top">
+    <div id="ours" class="line" role="list" aria-label="Your ships"></div>
+    <div id="state"><strong id="turn" role="status"></strong><i id="clock" hidden><b></b></i></div>
+    <div id="theirs" class="line" role="list" aria-label="Enemy ships"></div>
+  </header>
+  <div id="tools">
+    <button id="photoBtn" class="icon" data-icon="camera" aria-label="Photo mode" title="Photo mode (P)"></button>
+    <button id="muteBtn" class="icon" data-icon="sound" aria-label="Sound" title="Sound (M)"></button>
+    <button id="menuBtn" class="icon" data-icon="menu" aria-label="Menu" title="Menu (Esc)"></button>
+  </div>
+  <button id="news" title="Open the battle log"><span id="newsText" aria-live="polite"></span></button>
+  <div id="shout" aria-hidden="true"></div>
+
+  <aside id="room" class="plate" aria-label="Room" hidden>
+    <header><h2>Room <b id="roomCode"></b></h2><button id="inviteBtn" class="key go" data-icon="share">Invite</button></header>
+    <ol id="crew"></ol>
+    <div id="roomRules">
+      <label>Sides<select id="teamPick"><option value="">Free-for-all</option><option value="1">Two teams: 1+3 and 2+4</option></select></label>
+      <label>Rules<select id="roomMode"><option value="classic">Classic: one shot a turn</option><option value="salvo">Salvo: one shot per ship</option></select></label>
+      <label>Turn clock<select id="clockPick"><option value="30">30 seconds</option><option value="60">60 seconds</option><option value="90">90 seconds</option><option value="0">Off</option></select></label>
     </div>
-    <div id="roomChip" class="glass"><span>Room <b id="roomCode"></b></span><button class="btn" id="copyBtn">Copy invite link</button></div>
-    <select id="difficulty" aria-label="Opponent">
-      <option value="easy">Ensign (easy)</option>
-      <option value="medium" selected>Captain (medium)</option>
-      <option value="hard">Admiral (hard)</option>
-    </select>
-    <select id="teamMode" aria-label="Sides" style="display:none">
-      <option value="ffa">Free-for-all</option>
-      <option value="teams">Teams: odd vs even seats</option>
-    </select>
-    <select id="mode" aria-label="Rules">
-      <option value="classic">Classic: 1 action per turn</option>
-      <option value="salvo">Salvo: 1 shot per ship afloat</option>
-    </select>
-    <button class="btn" id="speedBtn" aria-pressed="false" title="Shorten shell flight and camera moves">Fast</button>
-    <button class="btn" id="soundBtn" aria-pressed="true">Sound</button>
-    <button class="btn" id="photoBtn" title="Hide the interface and move the camera freely (P)">Photo</button>
-    <button class="btn" id="menuBtn">Menu</button>
-  </div>
+  </aside>
 
-  <div id="status" class="glass" role="status" aria-live="polite"><span class="dot"></span><span id="statusText"></span><span id="logText"></span></div>
-  <div id="spacer"></div>
-
-  <div id="bottom">
-    <section class="card glass" id="fleetCard" aria-label="Your fleet">
-      <h2>Your fleet <span id="playerCount"></span></h2>
-      <div id="health"></div>
-      <div class="mini" id="playerMini"></div>
-    </section>
-    <section id="place" class="glass" aria-label="Fleet placement">
-      <div id="dock"></div>
-      <div id="placeBtns">
-        <button class="btn" id="rotateBtn">Rotate (R)</button>
-        <button class="btn" id="randomBtn">Randomize</button>
-        <button class="btn" id="clearBtn">Clear</button>
-        <button class="btn" id="cancelBtn">Cancel move</button>
-        <button class="btn primary" id="startBtn" disabled>Start battle</button>
-      </div>
-      <p class="hint" id="placeHint"></p>
-    </section>
-    <section class="card glass" id="radarCard" aria-label="Radar">
-      <h2><span id="radarName" style="color:inherit">Radar</span> <span id="enemyCount"></span></h2>
-      <div id="foeTabs"></div>
-      <div id="radar"><div id="sweep"></div><div id="radarGrid"></div></div>
-      <div id="acts">
-        <button class="btn" id="fireBtn" aria-pressed="true">Guns</button>
-        <button class="btn" id="airBtn" aria-pressed="false">Air ×2</button>
-        <button class="btn" id="moveBtn" aria-pressed="false">Move</button>
-      </div>
-      <div id="foe"></div>
-    </section>
-  </div>
-</div>
-
-<div id="photoBar" class="glass">
-  <span>Drag to look, scroll or pinch to zoom</span>
-  <button class="btn primary" id="shotBtn">Save image</button>
-  <button class="btn" id="subjectBtn" title="Move the camera to the next ship in your fleet">Next ship</button>
-  <button class="btn" id="cleanBtn" title="Hide this bar for a clean screen grab; tap anywhere to bring it back">Hide bar</button>
-  <button class="btn" id="photoExit">Exit</button>
-</div>
-
-<div class="overlay" id="menu" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
-  <div class="modal">
-    <h3 id="menuTitle">Broadside</h3>
-    <p>The enemy is beyond the horizon. You fight by radar.</p>
-    <div class="stack">
-      <button class="btn primary" id="soloBtn">Solo battle vs computer</button>
-      <div class="or">or play friends online, 2 to 4 captains</div>
-      <button class="btn" id="hostBtn">Host a game</button>
-      <div class="row"><input id="joinCode" maxlength="4" placeholder="CODE" aria-label="4-letter room code" autocomplete="off" autocapitalize="characters"><button class="btn" id="joinBtn">Join</button></div>
+  <div id="panels">
+    <div id="tabs" role="tablist" aria-label="Boards">
+      <button role="tab" id="radarTab" aria-controls="radarPanel">Radar</button><button role="tab" id="chartTab" aria-controls="chartPanel">Your waters</button>
+      <button id="sheetBtn" class="icon" data-icon="down" aria-label="Hide the board"></button>
     </div>
-    <p id="menuErr" role="alert"></p>
-    <ul class="rules">
-      <li>Fire at any square. A radar blip is the only sign of a hit.</li>
-      <li>Every ship has health equal to its length. Left alone for 3 turns, it starts repairing.</li>
-      <li>Move a ship up to 3 squares instead of firing. It uses your turn.</li>
-      <li>Two air strikes per game. Bombs do double damage on the square you pick.</li>
-      <li>Miss 5 times in a row and your radar reveals one enemy square.</li>
-      <li>Online, captains take turns one at a time. The host picks free-for-all or teams (seats 1 and 3 against 2 and 4).</li>
-    </ul>
-    <p class="small" style="margin:.8rem 0 0"><a href="classic.html">Classic 2D version</a></p>
+    <section id="chartPanel" class="plate" aria-label="Your waters">
+      <header><h2>Your waters</h2><span id="movesLeft"></span></header>
+      <div id="chart"></div>
+      <footer>
+        <p id="chartHint"></p>
+        <div class="keys">
+          <button id="shuffleBtn" class="key" data-icon="shuffle">Shuffle</button>
+          <button id="turnBtn" class="key" data-icon="turn" title="Turn her (R)" aria-label="Turn her"><span>Turn</span></button>
+          <button id="cancelBtn" class="key" data-icon="close" title="Leave her where she is (Esc)" aria-label="Cancel"><span>Cancel</span></button>
+          <button id="sailBtn" class="key go"></button>
+          <button id="startBtn" class="key go"></button>
+        </div>
+      </footer>
+    </section>
+    <section id="radarPanel" class="plate" aria-label="Radar">
+      <header>
+        <div class="pair" role="group" aria-label="What to fire"><button id="gunsBtn" class="key" data-icon="gun" title="Guns (1)">Guns</button><button id="planesBtn" class="key" data-icon="plane" title="Planes: two parts at once (2)">Planes<b id="planesLeft"></b></button></div>
+        <div id="meter" role="img" tabindex="-1"><span>Scan</span><i></i><i></i><i></i><i></i><i></i></div>
+      </header>
+      <div id="foes" role="tablist" aria-label="Whose waters to fire into"></div>
+      <div id="radar"></div>
+      <footer><button id="fireBtn" class="key go"></button></footer>
+    </section>
   </div>
+</main>
+
+<div id="tip" role="note" hidden><p></p><button class="key">Got it</button></div>
+
+<div id="photoBar" class="plate">
+  <button class="key go" id="shotBtn">Save picture</button>
+  <button class="key" id="subjectBtn">Next ship</button>
+  <button class="key" id="cleanBtn" title="Tap anywhere to bring it back">Hide this bar</button>
+  <button class="key" id="photoExit">Done</button>
 </div>
 
-<div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="endTitle">
-  <div class="modal">
-    <h3 id="endTitle"></h3>
-    <p id="endText"></p>
-    <div class="stats">
-      <div><b id="stAcc">0%</b><small>Accuracy</small></div>
-      <div><b id="stShots">0</b><small>Shots</small></div>
-      <div><b id="stRecord">0–0</b><small>Record</small></div>
-    </div>
-    <div class="row" style="justify-content:center"><button class="btn primary" id="againBtn">Play again</button><button class="btn" id="viewBtn">View the sea</button></div>
-  </div>
-</div>
+<dialog id="pauseDlg" aria-labelledby="pauseHead"><h2 id="pauseHead">Paused</h2>
+  <nav class="list"><button data-do="resume"><b>Back to the battle</b></button><button data-do="how"><b>How to play</b></button><button data-do="settings"><b>Settings</b></button><button data-do="log"><b>Battle log</b></button><button data-do="photo"><b>Photo mode</b></button><button data-do="full"><b>Full screen</b></button><button data-do="restart"><b>Start again</b></button><button data-do="quit"><b id="quitText"></b><small id="quitNote"></small></button></nav></dialog>
 
-<div id="loading">Making ready for sea…</div>
+<dialog id="howDlg" class="broad" aria-labelledby="howHead"><h2 id="howHead">How to play</h2>
+  <div class="scroll">
+    <p>Sink all five enemy ships before they sink yours. You take turns, and each turn you do one thing: <b>fire</b>, or <b>move a ship</b>.</p>
+    <dl class="facts">
+      <dt><i class="demo miss"><b></b></i></dt><dd><b>Miss.</b> The mark stays until an enemy ship moves, then it fades, because she may be there now.</dd>
+      <dt><i class="demo hit"><b></b></i></dt><dd><b>Hit.</b> That part of the ship is wrecked. Ships are 2 to 5 squares long, so try the squares next to it.</dd>
+      <dt><i class="demo mended"><b></b></i></dt><dd><b>Hollow hit.</b> Left alone for 3 turns, a ship repairs one part. Hit it again.</dd>
+      <dt><i class="demo scan"><b></b></i></dt><dd><b>Found.</b> Miss 5 times in a row and the radar finds a ship for you.</dd>
+      <dt data-icon="plane"></dt><dd><b>Planes</b> wreck two parts at once. You have two flights a battle, so send them where you already have a hit.</dd>
+      <dt data-icon="move"></dt><dd><b>Moving</b> uses your turn, and you have three moves a battle. Drag a ship on your own chart. A badly damaged ship cannot go far.</dd>
+    </dl>
+    <h3>Controls</h3>
+    <dl id="controls" class="controls"></dl>
+  </div>
+  <div class="keys"><button class="key go" data-close>Done</button></div></dialog>
+
+<dialog id="setDlg" class="broad" aria-labelledby="setHead"><h2 id="setHead">Settings</h2>
+  <div class="scroll" id="settings"></div>
+  <div class="keys"><button class="key go" data-close>Done</button></div></dialog>
+
+<dialog id="logDlg" class="broad" aria-labelledby="logHead"><h2 id="logHead">Battle log</h2><ol id="log" class="scroll" tabindex="0"></ol><div class="keys"><button class="key go" data-close>Done</button></div></dialog>
+
+<dialog id="askDlg" aria-labelledby="askHead"><h2 id="askHead"></h2><p id="askText"></p><div class="keys"><button class="key" id="askNo"></button><button class="key go" id="askYes"></button></div></dialog>
+
+<dialog id="endDlg" aria-labelledby="endHead"><h2 id="endHead"></h2><p id="endText"></p>
+  <table id="report"></table>
+  <div class="keys"><button class="key" id="endMenu">Main menu</button><button class="key" id="endLook">Look around</button><button class="key go" id="againBtn"></button></div></dialog>
+
+<div id="loading"><p>Broadside</p><div id="loadBar"><i></i></div></div>
+<script>
+/* if the game cannot start in this browser, say so and offer the light version, rather than load for ever */
+(function(){
+  function sorry(){ if (window.__afloat) return; document.getElementById('loading').innerHTML = '<p>Broadside</p><p>This browser cannot run the 3D game.<br><a href="classic.html">Play the classic 2D version</a></p>'; }
+  window.addEventListener('error', function(e){ if (e.target === window || (e.target && e.target.tagName === 'SCRIPT')) sorry(); }, true);
+  if (!('noModule' in document.createElement('script'))) sorry();
+})();
+</script>
 <script type="module" src="main.js"></script>
 </body>
 </html>

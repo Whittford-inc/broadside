@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#26384a"/><stop offset=".45" stop-color="#7c5a58"/><stop offset=".64" stop-color="#f0a94e"/></linearGradient>
+    <linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#21485a"/><stop offset="1" stop-color="#0d1f2b"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#s)"/>
+  <circle cx="436" cy="300" r="42" fill="#ffe3a3"/>
+  <path d="M0 330h512v182H0z" fill="url(#w)"/>
+  <path d="M256 72l7 40h16v26h14v34h12v30h30v40h40v30h34l-26 92q-20 50-127 62-107-12-127-62l-26-92h34v-30h40v-40h30v-30h12v-34h14v-26h16z" fill="#16212b"/>
+  <path d="M256 272h153l-26 92q-20 50-127 62z" fill="#22313d"/>
+  <path d="M176 286l-58-26M336 286l58-26M200 238l-62-34M312 238l62-34" stroke="#16212b" stroke-width="13" stroke-linecap="round"/>
+  <path d="M60 408q48-30 96-8t100 26q52-4 100-26t96 8q-60 6-98 34t-98 26q-60 2-98-26t-98-34z" fill="#eef3ee"/>
+</svg>

@@ -1,0 +1,16 @@
+{
+  "name": "Broadside",
+  "short_name": "Broadside",
+  "description": "A naval battle fought beyond the horizon. Solo, or online with 2 to 4 captains.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "background_color": "#1b252e",
+  "theme_color": "#1b252e",
+  "categories": ["games"],
+  "icons": [
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

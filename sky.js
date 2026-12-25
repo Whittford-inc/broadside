@@ -7,7 +7,7 @@
  *   - the far coast: eroded cliffs on their own cylinders, so they slide against the sky as the camera moves.
  * The same sky is resampled into a small panorama that the sea reflects and the ships are lit by.
  * The bakers are in tools/bake.                                                                                  */
-import * as THREE from 'three';
+import * as THREE from './vendor/three.module.min.js';
 
 const RAD = Math.PI / 180;
 export const HEADING = 189 * RAD;                    // the middle of the baked sky: where the battle camera looks

@@ -1,7 +1,7 @@
 /* Broadside warships. Original models built in code (see yard.js) from the published principal dimensions of real classes;
  * no external model files. All sizes below are metres, all ships share one scale, so they are the right size next to each
  * other. One board square is 57.4 m: a Fletcher (114.8 m) fills exactly two.                                          */
-import * as THREE from 'three';
+import * as THREE from './vendor/three.module.min.js';
 import { Yard, METRES_PER_UNIT, seeded } from './yard.js';
 export { METRES_PER_UNIT };
 

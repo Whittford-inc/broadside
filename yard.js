@@ -1,7 +1,7 @@
 /* Broadside shipyard: the tools the ships are built with.
  * Everything here works in metres, x toward the bow, y up from the waterline, z to starboard. Parts are written straight
  * into one vertex list per material, so a ship of many thousand parts is still only a handful of draw calls.          */
-import * as THREE from 'three';
+import * as THREE from './vendor/three.module.min.js';
 
 export const METRES_PER_UNIT = 114.8 / 20;
 const U = 1 / METRES_PER_UNIT, V3 = THREE.Vector3;
