@@ -1,451 +1,304 @@
-/* Broadside warships: built in code from lofted hulls and many small parts, with painted textures.
- * Everything here is original geometry; no external model files. */
+/* Broadside warships. Original models built in code (see yard.js) from the published principal dimensions of real classes;
+ * no external model files. All sizes below are metres, all ships share one scale, so they are the right size next to each
+ * other. One board square is 57.4 m: a Fletcher (114.8 m) fills exactly two.                                          */
 import * as THREE from 'three';
-import { mergeGeometries } from './vendor/BufferGeometryUtils.js';
+import { Yard, METRES_PER_UNIT, seeded } from './yard.js';
+export { METRES_PER_UNIT };
 
-const rnd = (a, b) => a + Math.random() * (b - a);
-const ss = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
-
-/* ---------- painted textures ---------- */
-function canvasTex(draw){
-  const c = document.createElement('canvas'); c.width = c.height = 512;
-  const g = c.getContext('2d'); draw(g, 512);
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return t;
-}
-function grain(g, S, n, a){
-  for (let i = 0; i < n; i++){ g.fillStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '255,255,255'},${Math.random() * a})`; g.fillRect(Math.random() * S, Math.random() * S, rnd(1, 3), rnd(1, 3)); }
-}
-function plates(g, S, base, rust){
-  g.fillStyle = base; g.fillRect(0, 0, S, S); grain(g, S, 9000, .07);
-  for (let i = 0; i < 26; i++){ g.fillStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '255,255,255'},${rnd(.02, .06)})`; g.fillRect(rnd(0, S), Math.floor(rnd(0, 4)) * 128, rnd(40, 170), 128); }
-  for (let y = 0; y < S; y += 128){
-    g.fillStyle = 'rgba(0,0,0,.34)'; g.fillRect(0, y, S, 2); g.fillStyle = 'rgba(255,255,255,.10)'; g.fillRect(0, y + 2, S, 1);
-    const off = (y / 128 % 2) * 85;
-    for (let x = off; x < S; x += 170){ g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(x, y, 2, 128); g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(x + 2, y, 1, 128); }
-    g.fillStyle = 'rgba(0,0,0,.22)'; for (let x = 4; x < S; x += 14) g.fillRect(x, y + 6, 2, 2);
-  }
-  for (let i = 0; i < rust; i++){
-    const x = rnd(0, S), y = Math.floor(rnd(0, 4)) * 128 + rnd(0, 20), len = rnd(30, 200), w = rnd(2, 9);
-    const gr = g.createLinearGradient(0, y, 0, y + len), col = Math.random() < .65 ? '96,52,28' : '18,18,20';
-    gr.addColorStop(0, `rgba(${col},${rnd(.18, .42)})`); gr.addColorStop(1, `rgba(${col},0)`);
-    g.fillStyle = gr; g.fillRect(x, y, w, len);
-  }
-}
-const T = {
-  hull: canvasTex((g, S) => plates(g, S, '#c3cad3', 34)),
-  steel: canvasTex((g, S) => plates(g, S, '#b9c2cc', 22)),
-  deck: canvasTex((g, S) => {
-    g.fillStyle = '#a58c68'; g.fillRect(0, 0, S, S);
-    for (let y = 0; y < S; y += 13){
-      g.fillStyle = `rgba(${Math.random() < .5 ? '60,40,20' : '255,235,200'},${rnd(.03, .16)})`; g.fillRect(0, y, S, 13);
-      g.fillStyle = 'rgba(38,24,10,.5)'; g.fillRect(0, y, S, 1.5);
-      for (let k = 0; k < 4; k++){ g.fillStyle = 'rgba(38,24,10,.45)'; g.fillRect(rnd(0, S), y, 1.5, 13); }
-    }
-    grain(g, S, 7000, .08);
-  }),
-  flight: canvasTex((g, S) => {
-    g.fillStyle = '#4a5056'; g.fillRect(0, 0, S, S); grain(g, S, 14000, .09);
-    for (let i = 0; i < 40; i++){ g.fillStyle = `rgba(0,0,0,${rnd(.04, .14)})`; g.fillRect(rnd(0, S), rnd(0, S), rnd(60, 260), rnd(2, 6)); }
-    for (let y = 0; y < S; y += 64){ g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(0, y, S, 1.5); }
-  }),
-};
-const std = (o) => new THREE.MeshStandardMaterial(o);
-export const MATS = {
-  hull: std({ map: T.hull, bumpMap: T.hull, bumpScale: 1.4, vertexColors: true, roughness: .58, metalness: .4, side: THREE.DoubleSide }),
-  steel: std({ map: T.steel, bumpMap: T.steel, bumpScale: 1.2, color: 0x8494a8, roughness: .55, metalness: .45, side: THREE.DoubleSide }),
-  deck: std({ map: T.deck, bumpMap: T.deck, bumpScale: .8, roughness: .9, metalness: 0, side: THREE.DoubleSide }),
-  flight: std({ map: T.flight, roughness: .9, metalness: .05, side: THREE.DoubleSide }),
-  dark: std({ color: 0x23282e, roughness: .6, metalness: .5 }),
-  sub: std({ map: T.steel, bumpMap: T.steel, bumpScale: 1, color: 0x30363d, roughness: .42, metalness: .55, side: THREE.DoubleSide }),
-  white: std({ color: 0xd9d9d2, roughness: .8, metalness: 0 }),
-  plane: std({ color: 0x4d5a66, roughness: .6, metalness: .3 }),
-  glow: new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(3.2, 2.0, .9) }),
-};
-
-/* ---------- builder: many small parts, merged into one mesh per material ---------- */
-function boxUV(geo, s){
-  const p = geo.attributes.position, n = geo.attributes.normal, uv = new Float32Array(p.count * 2);
-  for (let i = 0; i < p.count; i++){
-    const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
-    if (ay >= ax && ay >= az){ uv[i * 2] = p.getZ(i) * s; uv[i * 2 + 1] = p.getX(i) * s; }
-    else if (az >= ax){ uv[i * 2] = p.getX(i) * s; uv[i * 2 + 1] = p.getY(i) * s; }
-    else { uv[i * 2] = p.getZ(i) * s; uv[i * 2 + 1] = p.getY(i) * s; }
-  }
-  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-}
-const GREY = [1, 1, 1];
-class Builder {
-  constructor(){ this.parts = {}; }
-  raw(mat, geo){
-    const g = geo.index ? geo.toNonIndexed() : geo;
-    if (!g.attributes.normal) g.computeVertexNormals();
-    boxUV(g, mat === 'deck' ? .55 : mat === 'flight' ? .3 : .42);
-    if (mat === 'hull' && !g.attributes.color){
-      const c = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < c.length; i += 3) c.set(this.tint || GREY, i);
-      g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-    }
-    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k) || (k === 'color' && mat !== 'hull')) g.deleteAttribute(k);
-    (this.parts[mat] = this.parts[mat] || []).push(g);
-  }
-  add(mat, geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1){
-    geo.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz)));
-    this.raw(mat, geo);
-  }
-  box(mat, l, h, w, x, y, z = 0, ry = 0){ this.add(mat, new THREE.BoxGeometry(l, h, w), x, y + h / 2, z, 0, ry, 0); }
-  cyl(mat, rt, rb, h, x, y, z = 0, rx = 0, rz = 0, seg = 12, sx = 1, sz = 1){ this.add(mat, new THREE.CylinderGeometry(rt, rb, h, seg), x, y + h / 2, z, rx, 0, rz, sx, 1, sz); }
-  // a rod between two points
-  rod(mat, r, x0, y0, z0, x1, y1, z1, seg = 6){
-    const a = new THREE.Vector3(x0, y0, z0), b = new THREE.Vector3(x1, y1, z1), d = b.clone().sub(a), len = d.length();
-    const g = new THREE.CylinderGeometry(r, r, len, seg);
-    g.applyMatrix4(new THREE.Matrix4().compose(a.add(b).multiplyScalar(.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()), new THREE.Vector3(1, 1, 1)));
-    this.raw(mat, g);
-  }
-  rail(x0, z0, x1, z1, y, h = .19){
-    this.rod('dark', .011, x0, y + h, z0, x1, y + h, z1, 4); this.rod('dark', .008, x0, y + h * .5, z0, x1, y + h * .5, z1, 4);
-    this.rod('dark', .011, x0, y, z0, x0, y + h, z0, 4);
-  }
-  railBox(cx, cz, l, w, y, h = .19){
-    const a = [[-l / 2, -w / 2], [l / 2, -w / 2], [l / 2, w / 2], [-l / 2, w / 2]];
-    for (let k = 0; k < 4; k++){ const p = a[k], q = a[(k + 1) % 4]; this.rail(cx + p[0], cz + p[1], cx + q[0], cz + q[1], y, h); }
-  }
-  windows(x, y, z, span, n, alongX, size = .09){
-    for (let k = 0; k < n; k++){
-      const o = (k - (n - 1) / 2) * span / n;
-      if (Math.random() < .2) continue;
-      alongX ? this.box('glow', size * 1.3, size, .03, x + o, y, z) : this.box('glow', .03, size, size * 1.3, x, y, z + o);
-    }
-  }
-  radar(x, y, z, w, h){
-    for (let k = 0; k <= 4; k++) this.box('dark', .02, h, .02, x, y, z + (k - 2) * w / 4);
-    for (let k = 0; k <= 3; k++) this.box('dark', .02, .02, w, x, y + k * h / 3, z);
-  }
-  build(){
-    const grp = new THREE.Group();
-    for (const k in this.parts){
-      const m = new THREE.Mesh(mergeGeometries(this.parts[k]), MATS[k]); m.castShadow = m.receiveShadow = k !== 'glow'; m.userData.mat = k; grp.add(m);
-    }
-    return grp;
-  }
-}
-
-/* ---------- lofted hull with sheer, flare, a raked stem and a painted waterline ---------- */
-function hullLoft(L, B, D, F, o){
-  const NS = 56, RED = o.red || [.40, .11, .09], BOOT = [.05, .05, .06], PAINT = o.paint || [.34, .40, .48], W0 = .1, W1 = .3; // boot topping about 0.6 to 1.7 m above the water
-  const deckY = t => F + o.sheerBow * Math.pow(Math.max(0, t / .5), 2.2) + o.sheerStern * Math.pow(Math.max(0, (-t - .3) / .2), 2);
-  const plan = t => {
-    let P;
-    if (t < -.28) P = o.transom + (1 - o.transom) * ss((t + .5) / .22);
-    else if (t < o.par) P = 1;
-    else P = Math.pow(Math.max(0, 1 - Math.pow((t - o.par) / (.5 - o.par), o.bowPow)), .78);
-    return Math.max(P, .012) * B / 2;
-  };
-  const pos = [], col = [], idx = [], R = 11, dpos = [], didx = [];
-  for (let i = 0; i <= NS; i++){
-    const t = -.5 + i / NS, dy = deckY(t), bd = plan(t), bow = ss((t - .1) / .4), stern = ss((-t - .26) / .24);
-    const keel = -D * (t > .36 ? 1 - Math.pow((t - .36) / .14, 2) * .96 : t < -.38 ? 1 - Math.pow((-t - .38) / .12, 2) * .86 : 1);
-    const sw = (W0 - keel) / (dy - keel), sb = (W1 - keel) / (dy - keel), sl = [];
-    for (let k = 0; k < 5; k++) sl.push(sw * k / 4);
-    sl.push(sw + .0005, sb, sb + .0005, sb + (1 - sb) / 3, sb + (1 - sb) * 2 / 3, 1);
-    for (let side = 0; side < 2; side++) for (let j = 0; j < R; j++){
-      const s = sl[j], y = keel + (dy - keel) * s;
-      const U = Math.min(1, Math.pow(s * 2.3, .5)), V = Math.pow(s, 1.05) * (1 + o.flare * s * s) / (1 + o.flare);
-      let w = bd * (U + (V - U) * bow); w *= 1 + (.3 + .7 * s - 1) * stern * (1 - s);
-      const x = t * L + ss((t - .3) / .2) * o.rake * (s - .35);
-      pos.push(x, y, side ? -w : w); col.push(...(j < 5 ? RED : j < 7 ? BOOT : PAINT));
-    }
-    dpos.push(t * L + ss((t - .3) / .2) * o.rake * .65, dy, bd * .985, t * L + ss((t - .3) / .2) * o.rake * .65, dy, -bd * .985);
-  }
-  const v = (i, j, side) => i * R * 2 + side * R + j;
-  for (let i = 0; i < NS; i++){
-    for (let j = 0; j < R - 1; j++){
-      idx.push(v(i, j, 0), v(i + 1, j, 0), v(i + 1, j + 1, 0), v(i, j, 0), v(i + 1, j + 1, 0), v(i, j + 1, 0));
-      idx.push(v(i, j, 1), v(i + 1, j + 1, 1), v(i + 1, j, 1), v(i, j, 1), v(i, j + 1, 1), v(i + 1, j + 1, 1));
-    }
-    didx.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3);
-  }
-  for (let j = 0; j < R - 1; j++) idx.push(v(0, j, 0), v(0, j + 1, 0), v(0, j + 1, 1), v(0, j, 0), v(0, j + 1, 1), v(0, j, 1));
-  const hull = new THREE.BufferGeometry();
-  hull.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); hull.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  hull.setIndex(idx); hull.computeVertexNormals();
-  const deck = new THREE.BufferGeometry();
-  deck.setAttribute('position', new THREE.Float32BufferAttribute(dpos, 3)); deck.setIndex(didx); deck.computeVertexNormals();
-  return { hull, deck, deckAt: x => deckY(x / L), beamAt: x => plan(x / L) };
-}
-function deckRails(b, h, L, from, to){
-  const n = 30;
-  for (let k = 0; k < n; k++){
-    const x0 = L * (from + (to - from) * k / n), x1 = L * (from + (to - from) * (k + 1) / n);
-    for (const s of [-1, 1]) b.rail(x0, s * h.beamAt(x0) * .97, x1, s * h.beamAt(x1) * .97, h.deckAt((x0 + x1) / 2));
-  }
-}
-
-/* ---------- guns ---------- */
-function gun(b, x, y, z, len, r, yaw, elev){
-  const dx = Math.cos(yaw) * Math.cos(elev), dy = Math.sin(elev), dz = -Math.sin(yaw) * Math.cos(elev);
-  b.rod('dark', r, x, y, z, x + dx * len, y + dy * len, z + dz * len, 8);
-  b.rod('dark', r * 1.7, x, y, z, x + dx * len * .22, y + dy * len * .22, z + dz * len * .22, 8);
-  b.rod('dark', r * 1.25, x + dx * len * .96, y + dy * len * .96, z + dz * len * .96, x + dx * len, y + dy * len, z + dz * len, 8);
-}
-function turret(b, x, y, size, n, dir){
-  b.cyl('steel', size * .52, size * .58, size * .22, x, y, 0, 0, 0, 16);
-  // armoured house: a box whose face slopes down and narrows toward the guns
-  const g = new THREE.BoxGeometry(size * 1.25, size * .46, size, 2, 1, 1), p = g.attributes.position;
-  for (let i = 0; i < p.count; i++){
-    const fx = p.getX(i) * dir;
-    if (fx > .01){ if (p.getY(i) > 0) p.setY(i, p.getY(i) * .35); p.setZ(i, p.getZ(i) * .78); }
-    else if (fx < -.01) p.setZ(i, p.getZ(i) * .9);
-  }
-  g.computeVertexNormals();
-  b.add('steel', g, x - dir * size * .08, y + size * .22 + size * .23, 0);
-  b.box('steel', size * .16, size * .12, size * 1.22, x - dir * size * .42, y + size * .5);
-  b.box('dark', size * .3, size * .05, size * .3, x - dir * size * .2, y + size * .68);
-  for (let k = 0; k < n; k++) gun(b, x + dir * size * .42, y + size * .4, (k - (n - 1) / 2) * size * .3, size * 1.7, size * .05, dir > 0 ? 0 : Math.PI, .09);
-}
-function smallTurret(b, x, y, z, size, yaw){
-  b.cyl('steel', size * .45, size * .5, size * .2, x, y, z, 0, 0, 10);
-  b.box('steel', size * .9, size * .42, size * .8, x, y + size * .2, z, yaw);
-  for (const o of [-.18, .18]) gun(b, x - Math.sin(yaw) * o * size, y + size * .42, z - Math.cos(yaw) * o * size, size * 1.1, size * .045, yaw, .25);
-}
-function aa(b, x, y, z, s, yaw){
-  b.cyl('dark', s * .3, s * .34, s * .22, x, y, z, 0, 0, 8);
-  b.box('steel', s * .3, s * .3, s * .42, x, y + s * .2, z);
-  for (const o of [-.1, .1]) gun(b, x, y + s * .42, z + o * s, s * .9, s * .028, yaw, .9);
-}
-
-/* ---------- real-class proportions ----------
-   Every ship is modelled from a real class, all on one scale, so they are also
-   the right size next to each other. One board square is 57.4 m: a Fletcher-class
-   destroyer (114.8 m) fills exactly two. Principal dimensions are the class's
-   published length overall, beam and draft; deck and mast heights are approximate.
-     Carrier      Essex class        265.8 x 28.3 m (45.0 m over the flight deck), draft 8.4 m
-     Dreadnought  Nagato class 1944  224.9 x 34.6 m, draft 9.5 m
-     Cruiser      Atlanta class      165.0 x 16.1 m, draft 6.3 m
-     Submarine    I-400 class        122.0 x 12.0 m, draft 7.0 m
-     Destroyer    Fletcher class     114.8 x 12.0 m, draft 5.3 m                    */
-export const METRES_PER_UNIT = 114.8 / 20;
-const m = x => x / METRES_PER_UNIT;
 export const CLASSES = {
-  carrier:     { name: 'Essex class',       L: 265.8,  B: 28.3, D: 8.4 },
-  dreadnought: { name: 'Nagato class',      L: 224.94, B: 34.6, D: 9.49 },
-  cruiser:     { name: 'Atlanta class',     L: 165.05, B: 16.1, D: 6.25 },
-  submarine:   { name: 'I-400 class',       L: 122,    B: 12,   D: 7 },
-  destroyer:   { name: 'Fletcher class',    L: 114.8,  B: 12,   D: 5.3 },
+  carrier:     { name: 'Essex class',    L: 265.8,  B: 28.3, D: 8.4 },   // 45.0 m over the flight deck
+  dreadnought: { name: 'Nagato class',   L: 224.94, B: 34.6, D: 9.49 },  // as rebuilt, 1944
+  cruiser:     { name: 'Atlanta class',  L: 165.05, B: 16.1, D: 6.25 },
+  submarine:   { name: 'I-400 class',    L: 122,    B: 12,   D: 7 },
+  destroyer:   { name: 'Fletcher class', L: 114.8,  B: 12,   D: 5.3 },
 };
-export const DIMS = Object.fromEntries(Object.entries(CLASSES).map(([k, c]) => [k, [m(c.L), m(c.B)]]));
+export const DIMS = Object.fromEntries(Object.entries(CLASSES).map(([k, c]) => [k, [c.L / METRES_PER_UNIT, c.B / METRES_PER_UNIT]]));
+const cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), sm = (a, b, x) => { const t = cl((x - a) / (b - a)); return t * t * (3 - 2 * t); }, pw = (x, p) => Math.pow(Math.max(0, x), p);
 
-/* ---------- gun ships: battleship, cruiser, destroyer (all sizes below in metres) ---------- */
-function gunShip(c, o){
-  const L = m(c.L), B = m(c.B), b = new Builder(), funnels = [];
-  const h = hullLoft(L, B, m(c.D), m(o.free), { sheerBow: m(o.sheerBow), sheerStern: m(o.sheerStern || 0), transom: o.transom, par: o.par, bowPow: o.bowPow, flare: o.flare, rake: m(o.rake), paint: o.paint });
-  b.tint = o.paint; b.raw('hull', h.hull); b.raw(o.deck, h.deck);
-  const dk = x => h.deckAt(x), X = f => f * L;
-  deckRails(b, h, L, -.49, .47);
-  // foredeck: breakwater, capstans, anchor chains, jackstaff
-  for (const s of [-1, 1]){
-    b.box('steel', B * .42, m(1.1), m(.25), X(.395), dk(X(.395)), s * B * .12, s * .62);
-    b.rod('dark', m(.18), X(.41), dk(X(.41)) + .03, s * B * .05, X(.478), dk(X(.478)) + .03, s * B * .025, 4);
-    b.cyl('dark', m(.7), m(.8), m(.8), X(.435), dk(X(.435)), s * B * .07);
+/* ---------- paint (linear light) ---------- */
+const BASE = { rail: [.10, .12, .14], dark: [.055, .062, .072], gun: [.085, .095, .105], black: [.018, .019, .021], red: [.175, .030, .022], boot: [.020, .021, .024], canvas: [.36, .34, .29], raft: [.30, .27, .20], wire: [.035, .037, .04], boat: [.30, .32, .33], white: [.72, .73, .72] };
+const PAINT = {
+  dreadnought: { ...BASE, side: [.205, .228, .236], hull: [.190, .212, .222], top: [.150, .072, .050], gun: [.150, .168, .176] },             // Kure grey over brown linoleum
+  cruiser:     { ...BASE, side: [.262, .298, .322], hull: [.100, .130, .185], upper: [.262, .298, .322], top: [.070, .090, .118] },          // navy blue below, haze grey above
+  destroyer:   { ...BASE, side: [.262, .298, .322], hull: [.100, .130, .185], upper: [.262, .298, .322], top: [.070, .090, .118] },
+  carrier:     { ...BASE, side: [.150, .186, .240], hull: [.120, .152, .205], top: [.075, .094, .122] },
+  submarine:   { ...BASE, side: [.082, .092, .098], hull: [.070, .080, .086], top: [.050, .056, .060], red: [.055, .050, .050], gun: [.070, .078, .084] },
+};
+
+/* ---------- hull: fair lines from keel to deck edge ---------- */
+function hull(y, c, o){
+  const { L, B, D } = c, ns = y.detail > 1 ? 104 : 52, P = y.pal, two = o.split || 0;
+  const deckY = t => o.mid + o.bow * pw((t - o.sheerAt) / (.5 - o.sheerAt), 2.1) + (o.stern || 0) * pw((-t - .2) / .3, 2);
+  const deckW = t => { const f = pw((t - o.par) / (.5 - o.par), o.bowFull), a = pw((-t - o.run) / (.5 - o.run), 2.4); return B / 2 * Math.pow(Math.max(0, 1 - f), .74) * (1 - (1 - o.transom) * a) * Math.sqrt(Math.max(0, 1 - pw((-t - .5 + o.tuck) / o.tuck, 2))); };
+  const waterW = t => { const p = o.par - .10, f = pw((t - p) / (.5 - p), 1.75), a = pw((-t - o.run + .06) / (.56 - o.run), 2.0); return B / 2 * .985 * Math.pow(Math.max(0, 1 - f), 1.02) * (1 - (1 - o.transom * .55) * a) * Math.sqrt(Math.max(0, 1 - pw((-t - .5 + o.tuck * 1.6) / (o.tuck * 1.6), 2))); };
+  const keel = t => D * (1 - .92 * pw((-t - .33) / .17, 1.7)) * (1 - .55 * pw((t - .43) / .07, 2)), full = t => 5.2 - 3.5 * sm(.08, .44, t) - 3.3 * sm(.24, .46, -t);
+  const stem = (t, yy) => { const h = deckY(t), k = sm(.22, .5, t), a = sm(.36, .5, -t), up = cl(yy / h), dn = cl(-yy / D); return k * (-o.rake * Math.pow(1 - up, 1.45) - (yy < 0 ? o.foot * Math.pow(dn, 1.4) : 0)) + a * (o.counter * Math.pow(1 - up, 1.3) + (yy < 0 ? o.counter * 1.6 * dn : 0)); };
+  // half breadth at a height above water, with the bow's flare
+  const sideZ = (t, yy) => { const w = waterW(t), d = deckW(t), s = cl(yy / deckY(t)); return w + (d - w) * Math.pow(s, 1 + 1.15 * sm(.12, .42, t)); };
+  const at = (t, yy) => [t * L + stem(t, yy), yy, sideZ(t, yy)];
+  const yb = -.65, y1 = .95, rowsU = y.detail > 1 ? 8 : 5, rowsA = y.detail > 1 ? 7 : 4, rows = []; // [kind, value, paint]
+  for (let k = 0; k <= rowsU; k++) rows.push(['u', k / rowsU, P.red]); rows.push(['y', yb, P.boot], ['y', 0, P.boot], ['y', y1, P.boot]);
+  const paint = P.hull, upper = P.upper; if (two){ rows.push(['y', y1, paint], ['f', .5, paint], ['s', two, paint], ['s', two, upper], ['g', .5, upper], ['g', 1, upper]); } else for (let k = 0; k <= rowsA; k++) rows.push(['r', k / rowsA, paint]);
+  const pt = (t, r) => {
+    const w = waterW(t), h = deckY(t); if (r[0] === 'u'){ const n = full(t), K = Math.max(keel(t), .72), fb = Math.acos(Math.pow(-yb / K, n / 2)), f = r[1] * fb, yy = -K * Math.pow(Math.cos(f), 2 / n); return [t * L + stem(t, yy), yy, w * Math.pow(Math.sin(f), 2 / n)]; }
+    if (r[0] === 'y') return r[1] < 0 ? [t * L + stem(t, r[1]), r[1], w * .999] : at(t, r[1]); const cut = Math.min(two, h - .02);
+    return at(t, r[0] === 'r' ? y1 + (h - y1) * r[1] : r[0] === 'f' ? y1 + (cut - y1) * r[1] : r[0] === 's' ? cut : cut + (h - cut) * r[1]);
+  };
+  const ts = Array.from({ length: ns + 1 }, (_, i) => { const u = i / ns * 2 - 1; return .5 * (Math.sign(u) * (1 - Math.pow(1 - Math.abs(u), 1.28))); }), G = ts.map(t => rows.map(r => pt(t, r)));
+  const nrm = (i, j) => { const a = G[Math.max(0, i - 1)][j], b = G[Math.min(ns, i + 1)][j]; let u = j, d = j; while (u < rows.length - 1 && G[i][u][1] - G[i][j][1] < .05) u++; while (d > 0 && G[i][j][1] - G[i][d][1] < .05) d--; const p = G[i][d], q = G[i][u], tx = b[0] - a[0], ty = b[1] - a[1], tz = b[2] - a[2], sx = q[0] - p[0], sy = q[1] - p[1], sz = q[2] - p[2]; let n = [ty * sz - tz * sy, tz * sx - tx * sz, tx * sy - ty * sx]; const l = Math.hypot(...n) || 1; if (n[2] < 0 && Math.abs(n[2]) > .02 * l) n = n.map(v => -v); return n.map(v => v / l); };
+  const NN = G.map((_, i) => rows.map((_, j) => nrm(i, j)));
+  for (const s of [1, -1]) for (let i = 0; i < ns; i++) for (let j = 0; j < rows.length - 1; j++){
+    if (rows[j][2] !== rows[j + 1][2]) continue; const put = (a, b) => { const p = G[a][b], n = NN[a][b]; y.v('steel', p[0], p[1], p[2] * s, n[0], n[1], n[2] * s, rows[b][2], [p[0] / 14, p[1] / 14]); };
+    const q = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j], [i + 1, j + 1], [i, j + 1]]; (s > 0 ? q : q.reverse()).forEach(e => put(...e));
   }
-  b.rod('dark', m(.12), X(.487), dk(X(.487)), 0, X(.487), dk(X(.487)) + m(4), 0, 4);
-  // main battery
-  const ts = m(o.turret);
-  for (const t of o.turrets){
-    const x = X(t.x), lift = m(t.lift || 0);
-    if (lift) b.cyl('steel', ts * .5, ts * .53, lift, x, dk(x), 0, 0, 0, 16);
-    turret(b, x, dk(x) + lift, ts, o.barrels, t.x > 0 ? 1 : -1);
-  }
-  // superstructure decks with lit scuttles
-  const d0 = dk(0), l1 = m(o.deck1.h), l2 = m(o.deck2.h), x1 = X(o.deck1.x), x2 = X(o.deck2.x);
-  b.box('steel', X(o.deck1.l), l1, B * o.deck1.w, x1, d0); b.railBox(x1, 0, X(o.deck1.l), B * o.deck1.w, d0 + l1);
-  b.box('steel', X(o.deck2.l), l2, B * o.deck2.w, x2, d0 + l1); b.railBox(x2, 0, X(o.deck2.l), B * o.deck2.w, d0 + l1 + l2);
-  for (const s of [-1, 1]){
-    b.windows(x1, d0 + l1 * .5, s * (B * o.deck1.w / 2 + .012), X(o.deck1.l) * .94, Math.round(c.L * o.deck1.l / 5), true, m(.45));
-    b.windows(x2, d0 + l1 + l2 * .5, s * (B * o.deck2.w / 2 + .012), X(o.deck2.l) * .92, Math.round(c.L * o.deck2.l / 5), true, m(.45));
-  }
-  // bridge tower: stacked platforms and cabins up to the director
-  const tx = X(o.bridge.x), top01 = d0 + l1 + l2;
-  let y = top01;
-  const tiers = o.bridge.tiers, th = (m(o.bridge.top) - y - m(3.2)) / tiers;
-  b.cyl('steel', m(o.bridge.w * .34), m(o.bridge.w * .38), th * 1.1, tx + m(o.bridge.w * .5), y, 0, 0, 0, 12);
-  for (let j = 0; j < tiers; j++){
-    const w = m(o.bridge.w * (1 - j * o.bridge.taper)), plat = m(.35), ch = th - plat;
-    b.box('steel', w * 1.22, plat, w * 1.36, tx, y); b.railBox(tx, 0, w * 1.22, w * 1.36, y + plat, m(1.05));
-    b.box('steel', w * .82, ch, w * .86, tx - w * .07, y + plat);
-    if (j % 2 === 0 || j === tiers - 1){ b.windows(tx - w * .07 + w * .412, y + plat + ch * .62, 0, w * .8, 6, false, m(.42)); for (const s of [-1, 1]) b.windows(tx - w * .07, y + plat + ch * .62, s * (w * .43 + .01), w * .7, 4, true, m(.42)); }
-    if (o.bridge.aaTiers && o.bridge.aaTiers.includes(j)) for (const s of [-1, 1]) aa(b, tx - w * .4, y + plat, s * w * .56, m(2.2), s > 0 ? -1.2 : 1.2);
-    y += th;
-  }
-  for (const s of [-1, 1]) b.rod('steel', m(.45), tx - m(o.bridge.w * .9), top01, s * m(o.bridge.w * .34), tx - m(o.bridge.w * .12), y, s * m(.6), 6);
-  b.cyl('steel', m(1.8), m(2.1), m(2), tx, y, 0, 0, 0, 12);                      // main director
-  b.box('steel', m(1.2), m(1.1), m(o.bridge.finder), tx, y + m(2));                // rangefinder arms
-  for (const s of [-1, 1]) b.box('dark', m(1.5), m(1.4), m(.9), tx, y + m(1.85), s * m(o.bridge.finder / 2));
-  b.radar(tx - m(1.4), y + m(3.6), 0, m(o.bridge.radar), m(o.bridge.radar * .55));
-  const mt = m(o.foremast);
-  b.rod('dark', m(.3), tx - m(1), y + m(2), 0, tx - m(1), mt, 0, 5);
-  b.rod('dark', m(.16), tx - m(1), mt - m(4), -m(o.yard), tx - m(1), mt - m(4), m(o.yard), 4);
-  b.box('glow', .05, .05, .05, tx - m(1), mt);
-  // funnels with caps and steam pipes
-  for (const f of o.funnels){
-    const x = X(f.x), fy = top01, fh = m(f.top) - fy, r = m(f.w / 2);
-    b.cyl('steel', r * .88, r, fh, x, fy, 0, 0, f.rake, 16, f.l / f.w, 1);
-    b.cyl('dark', r * .92, r * .9, m(1.2), x - fh * Math.sin(f.rake) * .5, fy + fh * .95, 0, 0, f.rake, 16, f.l / f.w, 1);
-    b.cyl('steel', r * 1.04, r * 1.04, m(.3), x - fh * Math.sin(f.rake) * .28, fy + fh * .55, 0, 0, f.rake, 16, f.l / f.w, 1);
-    for (const s of [-1, 1]) b.rod('dark', m(.2), x - r * f.l / f.w - m(.3), fy, s * m(.8), x - r * f.l / f.w - m(.3) - fh * Math.sin(f.rake), fy + fh * .92, s * m(.8), 5);
-    funnels.push([x - fh * Math.sin(f.rake), fy + fh + m(1), 0]);
-  }
-  // boats on chocks, with davits
-  for (const s of [-1, 1]) for (const bx of o.boats){
-    const x = X(bx);
-    b.add('white', new THREE.CapsuleGeometry(m(1.1), m(7), 3, 8), x, d0 + l1 + m(1.5), s * B * o.deck1.w * .42, 0, 0, Math.PI / 2, 1, 1, 1.2);
-    for (const e of [-1, 1]) b.rod('dark', m(.14), x + e * m(3.4), d0 + l1, s * B * o.deck1.w * .49, x + e * m(3.4), d0 + l1 + m(3.4), s * B * o.deck1.w * .42, 4);
-  }
-  // after control position and mainmast
-  const ax = X(o.aft.x), ay = d0 + l1;
-  b.box('steel', m(o.aft.l), m(o.aft.h), m(o.aft.w), ax, ay); b.box('steel', m(o.aft.l * 1.2), m(.35), m(o.aft.w * 1.25), ax, ay + m(o.aft.h)); b.railBox(ax, 0, m(o.aft.l * 1.2), m(o.aft.w * 1.25), ay + m(o.aft.h + .35), m(1.05));
-  b.cyl('steel', m(1.5), m(1.8), m(1.8), ax, ay + m(o.aft.h + .35), 0, 0, 0, 10); b.box('steel', m(1), m(1), m(o.bridge.finder * .7), ax, ay + m(o.aft.h + 2.1));
-  b.windows(ax - m(o.aft.l / 2) - .012, ay + m(o.aft.h * .6), 0, m(o.aft.w * .8), 4, false, m(.42));
-  const mx = X(o.mainmast.x), mm = m(o.mainmast.top);
-  b.rod('dark', m(.4), mx, ay, 0, mx - m(1.2), mm, 0, 6);
-  for (const s of [-1, 1]) b.rod('dark', m(.26), mx - m(5), ay, s * m(3), mx - m(1), mm * .72, 0, 5);
-  b.rod('dark', m(.15), mx - m(1.1), mm - m(5), -m(o.yard * .9), mx - m(1.1), mm - m(5), m(o.yard * .9), 4);
-  b.radar(mx - m(1.6), mm - m(3.4), 0, m(o.bridge.radar * .6), m(o.bridge.radar * .35));
-  // secondary battery and anti-aircraft mounts
-  for (const g of o.secondaries || []) for (const s of [-1, 1]) smallTurret(b, X(g.x), (g.up ? d0 + l1 : dk(X(g.x))), s * B * g.z, m(g.size || 4.6), s > 0 ? -g.yaw : g.yaw);
-  for (const g of o.casemates || []) for (const s of [-1, 1]) gun(b, X(g), d0 + l1 * .5, s * B * o.deck1.w * .5, m(5.5), m(.16), s > 0 ? -1.1 : 1.1, .05);
-  for (const s of [-1, 1]){
-    for (const fx of o.aaUp) aa(b, X(fx), top01, s * B * o.deck2.w * .4, m(2.2), s > 0 ? -1.4 : 1.4);
-    for (const fx of o.aaDeck) aa(b, X(fx), dk(X(fx)), s * Math.min(B * .36, h.beamAt(X(fx)) * .72), m(2.2), s > 0 ? -1.3 : 1.3);
-  }
-  for (const tx2 of o.tubes || []){ // torpedo tubes on a training mount
-    b.cyl('dark', m(2.4), m(2.4), m(.5), X(tx2), top01 - l2, 0, 0, 0, 10);
-    for (let k = 0; k < o.tubeCount; k++) b.cyl('steel', m(.32), m(.32), m(7.2), X(tx2), top01 - l2 + m(.9) - m(3.6), (k - (o.tubeCount - 1) / 2) * m(.72), 0, Math.PI / 2, 8);
-  }
-  // stern: aircraft crane and catapult, or depth-charge racks; ensign staff
-  if (o.crane){
-    const cx = X(o.crane);
-    b.rod('steel', m(.45), cx, dk(cx), 0, cx, dk(cx) + m(9), 0, 6); b.rod('steel', m(.3), cx, dk(cx) + m(9), 0, cx + m(9), dk(cx) + m(12), 0, 5);
-    b.box('dark', m(18), m(.6), m(1.6), cx + m(13), dk(cx) + m(1.2));
-  } else for (const s of [-1, 1]) for (let k = 0; k < 5; k++) b.cyl('dark', m(.35), m(.35), m(1), X(-.455) - k * m(.75), dk(X(-.455)) + m(.2), s * B * .2, Math.PI / 2, 0, 8);
-  b.rod('dark', m(.12), X(-.493), dk(X(-.49)), 0, X(-.5), dk(X(-.49)) + m(5), 0, 4);
-  const g = b.build(); g.userData = { funnels, L, B, deck: d0 + m(1) }; return g;
+  // weather deck with a little camber, waterway along its edge, and the closing plate at the stern
+  const nd = y.detail > 1 ? 10 : 6, cam = B * .012, mat = o.deck || 'steel', dc = mat === 'steel' ? P.top : [1, 1, 1], D2 = (i, k) => { const p = G[i][rows.length - 1], z = p[2] * (k / nd * 2 - 1); return [p[0], p[1] + cam * (1 - pw(Math.abs(k / nd * 2 - 1), 2)), z]; };
+  if (!o.noDeck) for (let i = 0; i < ns; i++) for (let k = 0; k < nd; k++){ const a = D2(i, k), b = D2(i, k + 1), d = D2(i + 1, k + 1), e = D2(i + 1, k); y.tri(mat, a, b, d, dc); y.tri(mat, a, d, e, dc); }
+  for (const s of [1, -1]) for (let i = 0; i < ns; i += 1){ const a = G[i][rows.length - 1], b = G[i + 1][rows.length - 1]; y.bar(.10, [a[0], a[1] + .02, a[2] * s], [b[0], b[1] + .02, b[2] * s], { seg: 4, caps: false, col: upper || P.hull }); }
+  const h = { deck: x => deckY(cl(x / L, -.5, .5)), half: x => deckW(cl(x / L, -.5, .5)), top: (x, z = 0) => { const t = cl(x / L, -.5, .5); return deckY(t) + cam * (1 - pw(Math.abs(z) / Math.max(.1, deckW(t)), 2)); }, side: (x, yy) => { const t = cl(x / L, -.5, .5), e = .004, a = at(t - e, yy), b = at(t + e, yy), q = at(t, yy), l = Math.hypot(b[0] - a[0], b[2] - a[2]); return { x: q[0], z: q[2], nx: -(b[2] - a[2]) / l, nz: (b[0] - a[0]) / l }; } };
+  h.rails = (x0, x1, skip = () => false) => { for (const s of [1, -1]){ let run = []; const n = Math.round((x1 - x0) / 4.6), flush = () => { if (run.length > 1) y.rail(run, h.deck); run = []; }; for (let i = 0; i <= n; i++){ const x = x0 + (x1 - x0) * i / n; if (skip(x, s)) flush(); else run.push([x, s * (h.half(x) - .18)]); } flush(); } };
+  h.ports = (x0, x1, yy, step, lit = .10) => { for (let x = x0; x <= x1; x += step) for (const s of [1, -1]){ if (y.rand() < .08) continue; const q = h.side(x, typeof yy === 'function' ? yy(x) : yy); y.port(q.x, typeof yy === 'function' ? yy(x) : yy, q.z * s, q.nx, q.nz * s, lit); } };
+  // ground tackle
+  if (o.anchor){ const [ax, ay, as = 1] = o.anchor; for (const s of [1, -1]){ const q = h.side(ax, ay), yaw = Math.atan2(-q.nz * s, q.nx); y.at(q.x, ay, q.z * s, yaw, () => { const c = P.hull.map(v => v * .62), k = as; y.bar(.50 * k, [-.3, .4 * k, 0], [.10, .36 * k, 0], { r1: .60 * k, col: c, seg: 12 }); y.bar(.13 * k, [.1, .4 * k, 0], [.30, -.8 * k, 0], { col: c, seg: 6 }); y.bar(.19 * k, [.30, -.85 * k, -.42 * k], [.30, -.85 * k, .42 * k], { col: c, seg: 6 }); for (const e of [-1, 1]) y.tri('steel', [.40, -1.0 * k, e * .22 * k], [.38, -.85 * k, e * .60 * k], [.28, -.1 * k, e * .50 * k], c), y.tri('steel', [.28, -.1 * k, e * .50 * k], [.38, -.85 * k, e * .60 * k], [.40, -1.0 * k, e * .22 * k], c); }); const dx = ax - 6.5, dz = h.half(ax) * .34 * s; y.wire([dx, h.top(dx) + .1, dz], [ax + 2, h.top(ax + 2) + .12, h.half(ax) * .45 * s], -.02, .11); y.drum(.75, .95, 1.0, dx - .6, h.top(dx), dz, { col: P.dark }); y.drum(.42, .55, .25, dx - .6, h.top(dx) + 1.0, dz, { col: P.dark }); } }
+  // screws, shafts and rudders: out of sight until she lifts her stern
+  for (const [sx, sy, sz, r] of o.screws || []) for (const s of sz ? [1, -1] : [1]){ y.bar(.28, [sx + 16, sy + 1.0, sz * s * .7], [sx, sy, sz * s], { col: P.red }); y.ball(.55, sx - .1, sy, sz * s, { sx: 1.4, col: [.40, .26, .10] }); for (let k = 0; k < 4; k++){ const a = k * Math.PI / 2 + .4; y.at(sx, sy, sz * s, 0, () => { const C = Math.cos(a), S = Math.sin(a), q = (l, w, t) => [w * .35 + t, C * l - S * w * .55, S * l + C * w * .55]; y.quad('steel', q(.4, -.4, 0), q(r, -.8, .1), q(r, .8, .1), q(.4, .4, 0), [.42, .27, .11]); y.quad('steel', q(.4, .4, -.05), q(r, .8, .05), q(r, -.8, .05), q(.4, -.4, -.05), [.42, .27, .11]); }); } }
+  for (const [rx, rz, rh, rl] of o.rudders || []) for (const s of rz ? [1, -1] : [1]) y.box(rl, rh, .5, rx, -D * .95, rz * s, { col: P.red, c: .2 });
+  return h;
+}
+/* figures painted on the plating, laid along the hull's own curve */
+const GLYPH = { 0: [[0, 0, 1, 0, 1, 2, 0, 2, 0, 0]], 1: [[.5, 0, .5, 2, .2, 1.6]], 4: [[.75, 0, .75, 2, 0, .65, 1, .65]], 5: [[0, 0, 1, 0, 1, 1.1, 0, 1.1, 0, 2, 1, 2]], 9: [[0, 0, 1, 0, 1, 2, 0, 2, 0, 1, 1, 1]], 3: [[0, 0, 1, 0, 1, 1, .3, 1, 1, 1, 1, 2, 0, 2]] };
+function figures(y, text, put, size, w){
+  let x = 0; for (const ch of text){ for (const s of GLYPH[ch]) for (let i = 0; i < s.length - 2; i += 2){ const a = [s[i], s[i + 1]], b = [s[i + 2], s[i + 3]], l = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / l * w, ny = (b[0] - a[0]) / l * w, ex = (b[0] - a[0]) / l * w, ey = (b[1] - a[1]) / l * w, q = [[a[0] - ex + nx, a[1] - ey + ny], [a[0] - ex - nx, a[1] - ey - ny], [b[0] + ex - nx, b[1] + ey - ny], [b[0] + ex + nx, b[1] + ey + ny]].map(p => put((x + p[0]) * size, p[1] * size)); y.quad('steel', ...q, y.pal.white); y.quad('steel', ...q.reverse(), y.pal.white); } x += 1.55; }
+}
+const hullNumber = (y, h, text, x, yy, size) => { for (const s of [1, -1]) figures(y, text, (u, v) => { const q = h.side(x + (s > 0 ? 1 : -1) * (u - text.length * .72 * size), yy + v); return [q.x + q.nx * .05, yy + v, (q.z + q.nz * .05) * s]; }, size, .13); };
+
+/* odds and ends that make a deck look used */
+function clutter(y, h, list){ for (const [x0, x1, z0, z1, n, base] of list) for (let i = 0; i < n * (y.detail > 1 ? 1 : .45); i++){ const x = y.rnd(x0, x1), z = y.rnd(z0, z1), b = base ?? h.top(x, z), k = y.rand(), c = y.col; for (const s of [1, -1]){ if (k < .30) y.vent(x, b, z * s, y.rnd(.7, 1.3), y.rnd(.2, .34)); else if (k < .62) y.locker(x, b, z * s, y.rnd(.8, 1.9), y.rnd(.5, 1), y.rnd(.45, .75), y.rand() < .3 ? 1.57 : 0); else if (k < .75){ y.drum(.32, .32, .55, x, b, z * s, { col: y.pal.dark, seg: 8 }); } else if (k < .88){ y.at(x, b, z * s, 1.57, () => { y.bar(.34, [-.4, .5, 0], [.4, .5, 0], { col: y.pal.canvas, seg: 9 }); for (const e of [-.45, .45]) y.bar(.48, [e - .03, .5, 0], [e + .03, .5, 0], { col: y.pal.dark, seg: 9 }); }); } else y.slab(y.rnd(.6, 1.5), .22, y.rnd(.6, 1.3), x, b, z * s, y.pal.dark); } } }
+const funnel = (y, x, base, top, l, w, rake, o = {}) => { // oval stack with its casing, bands, cap, grille and steam pipes
+  const h = top - base, sx = l / w, r = w / 2, C = y.pal.black; y.drum(r * 1.16, r * 1.10, h * .22, x, base, 0, { sx }); y.drum(r, r * .96, h * .80, x - rake * h * .0, base + h * .12, 0, { sx, rake, cap: false }); const xt = x - rake * h * .8;
+  for (const k of [.42, .66]) y.drum(r * 1.035, r * 1.035, .22, x - rake * h * k * .92, base + h * k, 0, { sx, cap: false, under: true }); y.drum(r * 1.03, r * 1.07, h * .12, xt, base + h * .88, 0, { sx, rake, col: C, cap: false, under: true }); y.flat('steel', y.shift(y.round(l * .93, w * .93, w * .46, 5), xt - rake * h * .1), top - .55, 1, [.006, .006, .007]);
+  for (let k = -2; k <= 2; k++) y.bar(.05, [xt - rake * h * .1 + k * l * .17, top + .25 - Math.abs(k) * .12, -w * .42], [xt - rake * h * .1 + k * l * .17, top + .25 - Math.abs(k) * .12, w * .42], { seg: 3, caps: false, col: C }); y.bar(.06, [xt - rake * h * .1 - l * .45, top + .1, 0], [xt - rake * h * .1 + l * .45, top + .1, 0], { seg: 3, col: C });
+  for (const s of o.pipes || [-.5, .5]) y.bar(.17, [x - l / 2 - .32, base, s * w * .4], [xt - l / 2 - .25 - rake * h * .1, top + .5, s * w * .4], { seg: 6, col: y.col }); for (const s of [1, -1]) y.bar(.09, [x + l * .2, base + h * .1, s * (r + .1)], [x + l * .2 - rake * h * .7, base + h * .86, s * (r + .1)], { seg: 4 }); y.ladder(x + l / 2 + .12 - rake * h * .2, base + h * .1, 0, h * .7, 0); y.funnels.push([xt - rake * h * .1, top + .4, 0]);
+};
+const gunhouse = (y, l, w, h, o = {}) => { // sloped armoured house on its own axis, muzzles toward +x
+  const b = y.round(l, w, o.front ?? w * .22, 3, o.back ?? w * .16), n = o.narrow ?? .80, t = b.map(([x, z]) => [x > 0 ? x * (o.slope ?? .62) : x * .985, z * (x > 0 ? 1 - (1 - n) * cl(x / l * 2) : 1) * .95]), bb = b.map(([x, z]) => [x, z * (x > 0 ? 1 - (1 - n) * cl(x / l * 2) : 1)]); y.prism(bb, 0, h, { over: t, top: o.top || y.col, col: y.col });
+};
+
+/* ---------- battleship: Nagato class ---------- */
+function battleship(c, y){
+  const P = y.pal, h = hull(y, c, { mid: 7.4, bow: 3.0, sheerAt: .02, stern: -.7, transom: .42, tuck: .05, run: .22, par: .06, bowFull: 1.95, rake: 7.5, foot: 3, counter: 5.5, deck: 'teak', anchor: [94, 6.6], screws: [[-88, -5.6, 3.4, 2.1], [-80, -5.4, 8.2, 2.1]], rudders: [[-97, 2.8, 6, 5]] });
+  h.ports(-100, 88, x => h.deck(x) - 2.6, 3.4, .08); h.ports(-62, 78, 2.7, 5.1, .05); const inBarb = x => [66, 50, -48, -65].some(b => Math.abs(x - b) < 7); h.rails(-111, 108);
+  // main battery: four twin 41 cm
+  const big = (x, lift, dir, ears) => { const b = h.top(x); y.drum(5.4, 5.4, lift, x, b - .4, 0, { seg: 28 }); y.drum(5.75, 5.75, .35, x, b + lift - .75, 0, { seg: 28, cap: false, under: true }); y.at(x, b + lift - .3, 0, dir > 0 ? y.rnd(-.03, .03) : Math.PI + y.rnd(-.03, .03), () => {
+    y.at(-1.6, 0, 0, 0, () => { gunhouse(y, 15.2, 10.6, 4.3, { front: 2.6, back: 3.2, slope: .56, narrow: .84, top: y.col }); if (ears){ y.prism(y.shift(y.rect(2.5, 13.2, .5), -4.6), 2.5, 1.7, { bevel: .15, bottom: true, top: y.col }); for (const s of [1, -1]) y.slab(.1, .8, 1.0, -3.33, 2.95, s * 5.9, [1, 1, 1], 0, 'glass'); } y.box(1.7, .55, 1.4, -1.5, 4.3, 2.6); y.box(1.7, .55, 1.4, -1.5, 4.3, -2.6); y.locker(-5.4, 4.3, 0, 1.6, .5, 1.6); y.ladder(-7.75, 0, 1.6, 4.2, 0); for (const s of [1, -1]){ y.raft(-3.2, 2.2, s * 5.05, 0, s); y.raft(-5.7, 2.2, s * 4.6, 0, s); } y.rail(y.shift(y.rect(6, 7.4, .5), -4.6), 4.3, { closed: true, h: .9 }); });
+    for (const s of [1.62, -1.62]) y.barrel(4.3, 2.0, s, 14.8, .64, .34, .055, P.canvas); }); };
+  big(66, 1.9, 1, false); big(50.2, 6.4, 1, true); big(-48, 6.0, -1, true); big(-64.5, 1.6, -1, false);
+  // superstructure: two long deckhouses, the lower one with the 14 cm battery in its sides
+  const d0 = h.deck(5) + .1, d1 = d0 + 2.8, d2 = d1 + 2.7; y.prism(y.shift(y.round(82, 23, 11, 6, 8), 1), d0 - .5, 3.3, { topMat: 'teak' }); y.prism(y.shift(y.round(52, 15.5, 7.4, 6, 5), 9.5), d1, 2.7, {}); y.rail(y.shift(y.round(81.4, 22.4, 10.7, 6, 7.7), 1), d1, { closed: true }); y.rail(y.shift(y.round(51.4, 14.9, 7.1, 6, 4.7), 9.5), d2, { closed: true });
+  for (let k = 0; k < 9; k++) for (const s of [1, -1]){ const x = 30 - k * 6.4, z = k === 0 ? 10.2 : 11.5; y.at(x, d0 + .5, z * s, s > 0 ? -Math.PI / 2 : Math.PI / 2, () => { y.drum(1.35, 1.35, 1.9, 0, 0, 0, { seg: 12 }); y.at(0, 1.05, 0, k < 4 ? -.5 * s : k > 5 ? .5 * s : 0, () => y.barrel(1.0, 0, 0, 5.4, .19, .11, .06, P.canvas)); }); }
+  for (let x = -34; x < 34; x += 2.7) for (const s of [1, -1]){ if (y.rand() < .75) y.port(x, d1 + 1.5, 7.75 * s, 0, s, .12); if (y.rand() < .16) y.door(x + 1.2, d1, 7.75 * s, 0, s); }
+  // the pagoda: a heavy centre column and six legs carrying ten platforms, each its own shape
+  const px = 31, plats = [[14.2, 11.5, 12.5, 1.5], [17.4, 10.8, 12.8, .8], [20.5, 11.6, 11.6, .6], [23.4, 9.6, 12.2, .2], [26.4, 10.4, 10.4, .2], [29.2, 8.8, 11.2, 0], [31.9, 9.6, 9.0, .2], [34.5, 7.6, 8.4, 0], [36.9, 6.6, 6.8, .1]];
+  y.prism(y.shift(y.round(11.5, 9.6, 4.7, 7, 3), px + 2.2), d1, 5.2, {}); y.glassBand(y.shift(y.round(11.5, 9.6, 4.7, 7, 3), px + 2.2), d1 + 3.7, .55, { lit: .1 }); y.bar(1.7, [px - 1, d2, 0], [px - 1, 37, 0], { r1: 1.35 }); for (const [ax, az, bx, bz] of [[5.2, 4.6, 1.5, 2.2], [5.2, -4.6, 1.5, -2.2], [-3.6, 6.2, -1.9, 2.2], [-3.6, -6.2, -1.9, -2.2], [-9.2, 3.6, -2.6, 1.3], [-9.2, -3.6, -2.6, -1.3]]) y.bar(.62, [px + ax, d2 - .5, az], [px + bx, 33.5, bz], { r1: .42 });
+  plats.forEach(([py, l, w, fx], i) => { const o = y.shift(y.round(l, w, Math.min(l, w) * .44, 6, 1.6), px + fx), nx = plats[i + 1] ? plats[i + 1][0] : 38.6, cab = y.shift(y.round(l * .66, w * .56, w * .24, 5, 1), px + fx + (i % 2 ? .4 : -.3)); y.deck(o, py, { brace: [px, 0, 1.5] }); y.prism(cab, py, nx - py - .28, { topMat: null, bevel: 0 }); if (i % 3 !== 2) y.glassBand(cab, py + 1.15, .72, { from: .05, lit: i === 1 || i === 4 ? .5 : .12 }); else for (const s of [1, -1]) y.search(px + fx - .5, py, s * w * .41, .55, s > 0 ? -1.2 : 1.2); if (i % 2 === 0) for (const s of [1, -1]) y.aa25(px + fx - l * .30, py, s * w * .36, s > 0 ? -2.2 : 2.2, 2); for (const s of [1, -1]) if (y.rand() < .7) y.locker(px + fx - l * .1, py, s * w * .37, 1.2, .8, .5); y.ladder(px + fx - l * .33, py, 1.2, nx - py, Math.PI); });
+  y.drum(2.3, 2.5, 1.5, px, 38.6, 0); y.prism(y.shift(y.rect(2.6, 11.0, .6), px), 40.1, 1.75, { bottom: true, bevel: .2, top: y.col }); for (const s of [1, -1]) y.slab(.12, .9, 1.1, px + 1.27, 40.55, s * 4.8, [1, 1, 1], 0, 'glass'); y.drum(1.5, 1.7, 1.3, px - .2, 41.85, 0); y.lattice(px + .9, 43.0, 0, 3.4, 1.7, 7, 4); y.bar(.16, [px - 1.6, 40, 0], [px - 1.6, 48.5, 0], { r1: .07 }); y.bar(.09, [px - 1.6, 45.2, -5.2], [px - 1.6, 45.2, 5.2], { r1: .05 }); y.slab(.12, .12, .12, px - 1.6, 48.5, 0, [.9, .6, .3], 0, 'glow');
+  // funnel with searchlight platforms, then the tripod mainmast and after control tower
+  y.prism(y.shift(y.round(17, 11, 5, 5, 4), 5), d2, 2.2, {}); funnel(y, 5, d2 + 1.6, 28.6, 10.2, 6.6, .02); for (const s of [1, -1]){ for (const [sx, sy] of [[9.5, 18], [2, 18], [9.5, 21.6], [2, 21.6]]){ y.deck(y.shift(y.round(3.4, 3.2, 1.5, 5), sx, s * 5.4), sy, { h: .9 }); y.bar(.16, [sx, sy - .3, s * 5.2], [sx, d2 + 2, s * 4.4], { seg: 5 }); y.search(sx, sy, s * 5.5, .72, s > 0 ? -1.4 : 1.4); } }
+  const mx = -17; y.bar(.75, [mx, d1, 0], [mx, 31, 0], { r1: .5 }); for (const s of [1, -1]) y.bar(.5, [mx - 7, d1, s * 4], [mx - .5, 26.5, s * .5], { r1: .34 }); y.deck(y.shift(y.round(7, 7.4, 3, 6), mx - .4), 19.6, { brace: [mx, 0, 2] }); y.search(mx + 1.6, 19.6, 2.1, .7, -.9); y.search(mx + 1.6, 19.6, -2.1, .7, .9); y.deck(y.shift(y.round(5.4, 5.6, 2.4, 6), mx), 26.4, { brace: [mx, 0, 1.8] }); y.prism(y.shift(y.round(3, 3, 1.2, 4), mx), 26.4, 2.3, {}); y.bar(.28, [mx, 28, 0], [mx - .6, 46, 0], { r1: .09 }); for (const [hh, w] of [[33, 7], [38.5, 5]]) y.bar(.13, [mx - .2, hh, -w], [mx - .2, hh, w], { r1: .06 }); y.lattice(mx + .7, 40.6, 0, 2.6, 3.2, 4, 6);
+  const ax = -30; y.prism(y.shift(y.round(13, 11, 4, 5), ax), d1, 3.0, {}); y.deck(y.shift(y.round(13.6, 12, 4.4, 5), ax), d1 + 3.0, {}); y.prism(y.shift(y.round(8, 7, 3, 5), ax + .5), d1 + 3, 3.4, {}); y.glassBand(y.shift(y.round(8, 7, 3, 5), ax + .5).map(p => [2 * (ax + .5) - p[0], p[1]]), d1 + 4.7, .7, { lit: .3 }); y.deck(y.shift(y.round(9, 9, 3.6, 5), ax + .5), d1 + 6.4, {}); y.drum(1.9, 2.1, 1.6, ax, d1 + 6.4, 0); y.prism(y.shift(y.rect(2.4, 10.4, .5), ax), d1 + 8, 1.6, { bottom: true, bevel: .2, top: y.col });
+  // 12.7 cm twins on sponsons, triple 25 mm all round
+  for (const s of [1, -1]){ for (const gx of [18, 1, -13.5]){ y.drum(3.0, 3.0, 1.6, gx, d1, s * 9.4); y.tub(3.2, .9, gx, d1 + 1.6, s * 9.4); y.at(gx, d1 + 1.7, s * 9.4, s > 0 ? -1.35 : 1.35, () => { y.drum(1.0, 1.2, .9, 0, 0, 0); y.box(2.2, 2.0, 2.9, -.2, .9, 0, { c: .15 }); for (const e of [.5, -.5]) y.barrel(.7, 2.1, e, 4.6, .14, .085, .5); }); }
+    for (const [gx, gz, gy] of [[38, 6, d2], [24, 6.4, d2], [12, 6.4, d2], [-6, 6.4, d2], [-39, 4.5, d1], [-22, 9.3, d1]]) y.aa25(gx, gy, s * gz, s > 0 ? -1.3 : 1.3); for (const gx of [80, 85, -80, -84, -100, -104]) { const z = h.half(gx) * .55; y.tub(1.7, .95, gx, h.top(gx, z), s * z); y.aa25(gx, h.top(gx, z) + .1, s * z, s > 0 ? -1.1 : 1.1); }
+    y.boat(-8, d1 + .1, s * 8.6, 11, 0); y.boat(-24, d1 + .1, s * 8.3, 9, 0); y.davit(-4.5, d1, s * 10, s); y.davit(-11.5, d1, s * 10, s); y.boat(-75, h.top(-75) + .1, s * 8.4, 12, 0); }
+  // catapult, crane and floatplane aft
+  const cz = 8.6; y.drum(1.6, 1.9, 1.3, -86, h.top(-86, cz), -cz, {}); y.at(-86, h.top(-86, cz) + 1.5, -cz, .22, () => { y.truss([-10, 0, 0], [10, 0, 0], .55, P.side); y.at(1.5, 1.4, 0, 0, () => floatplane(y, 9.5)); }); y.bar(.5, [-93, h.deck(-93), 3.5], [-93, h.deck(-93) + 9, 3.5], { r1: .35 }); y.truss([-93, h.deck(-93) + 8, 3.5], [-79, h.deck(-93) + 12.5, 1], .45, P.side); y.wire([-93, h.deck(-93) + 9.4, 3.5], [-79, h.deck(-93) + 12.8, 1]); y.wire([-79, h.deck(-93) + 12.3, 1], [-79, h.deck(-93) + 6, 1]);
+  y.prism(y.shift(y.rect(1.1, 13, .1), 78), h.top(78) - .1, 1.15, { over: y.shift(y.rect(.25, 13, .1), 77.4) }); for (const s of [1, -1]) y.box(9, 1.1, .3, 74.5, h.top(74.5, 8), s * 8.2, { yaw: s * .55 });
+  for (const [bx, k] of [[100, .5], [88, .75], [70, .86], [30, .93], [-30, .93], [-76, .85], [-96, .8], [-107, .6]]) for (const s of [1, -1]) y.bitts(bx, h.top(bx, h.half(bx) * k), s * h.half(bx) * k, .26);
+  clutter(y, h, [[70, 95, 1.5, 5, 9], [36, 44, 7, 13, 5], [-60, -40, 7.5, 13, 9], [-74, -100, 2, 6, 9], [-34, 30, 13, 15.5, 16], [-28, 28, 5, 7, 12, d2], [-34, 38, 8.8, 10.4, 10, d1]]);
+  y.bar(.09, [110, h.deck(110), 0], [111.5, h.deck(110) + 5, 0], { r1: .05 }); y.bar(.10, [-110, h.deck(-110), 0], [-113, h.deck(-110) + 7, 0], { r1: .05 });
+  // rigging
+  const T = [px - 1.6, 45.2]; for (const s of [1, -1]){ y.wire([T[0], T[1], s * 5], [mx - .2, 38.5, s * 4.8], .5); y.wire([mx - .2, 38.5, s * 4.8], [-104, h.deck(-104) + 1, s * 2.5], 1); y.wire([T[0], T[1], s * 3], [px - 8, d2, s * 7.2]); y.wire([mx - .3, 33, s * 6.5], [mx - 9, d1, s * 9.6]); y.wire([px + 1.5, 36.5, s * 3], [82, h.deck(82) + .4, s * 2], .6); } y.hoist([T[0], T[1] - .1, 4.2], [px - 7.5, d2 + 1, 6.6], 5); y.wire([T[0], 48, 0], [mx - .6, 45.8, 0], .7);
+  return { h, deck: d0 + 1 };
 }
 
-/* ---------- aircraft carrier: Essex class ---------- */
-function aircraft(b, x, y, z, s, yaw){
-  const c = Math.cos(yaw), sn = Math.sin(yaw), P = (lx, lz) => [x + lx * c + lz * sn, z - lx * sn + lz * c];
-  let p = P(0, 0); b.add('plane', new THREE.CapsuleGeometry(s * .07, s * .62, 3, 8), p[0], y + s * .13, p[1], 0, yaw, Math.PI / 2);
-  p = P(s * .08, 0); b.box('plane', s * .2, s * .025, s * 1.05, p[0], y + s * .1, p[1], yaw);
-  p = P(-s * .36, 0); b.box('plane', s * .11, s * .02, s * .36, p[0], y + s * .15, p[1], yaw); b.box('plane', s * .12, s * .16, s * .02, p[0], y + s * .15, p[1], yaw);
-  p = P(s * .38, 0); b.cyl('dark', s * .12, s * .12, s * .01, p[0], y + s * .125, p[1], 0, Math.PI / 2, 10);
-  p = P(s * .14, 0); b.box('glow', s * .08, s * .03, s * .06, p[0], y + s * .2, p[1], yaw);
+/* ---------- cruiser and destroyer share American fittings ---------- */
+function director37(y, x, b, z = 0, yaw = 0){ y.drum(1.35, 1.6, 1.5, x, b, z); y.at(x, b + 1.5, z, yaw, () => { y.prism(y.round(3.3, 3.4, .9, 3, .5), 0, 2.1, { over: y.round(2.6, 3.1, .8, 3, .4), top: y.col }); y.prism(y.shift(y.rect(.9, 5.6, .2), .1), .7, .75, { bottom: true, top: y.col }); y.bar(.10, [-.2, 2, 0], [-.2, 2.8, 0]); y.at(.1, 3.2, 0, 0, () => { for (let j = -3; j < 3; j++) for (let i = -3; i < 3; i++){ const q = (u, v) => [.30 * ((u / 3) ** 2 + (v / 3) ** 2) - .15, u * .27, v * .42]; y.quad('steel', q(i, j), q(i + 1, j), q(i + 1, j + 1), q(i, j + 1), y.pal.dark); y.quad('steel', q(i, j + 1), q(i + 1, j + 1), q(i + 1, j), q(i, j), y.pal.dark); } }, .15); y.ladder(-1.7, -1.4, 0, 2.6, Math.PI); }); }
+function five38(y, x, b, dir, n, o = {}){ // 5-inch/38: single or twin in its house
+  const yaw = (dir > 0 ? 0 : Math.PI) + (o.yaw || 0), w = n > 1 ? 4.7 : 3.7, l = n > 1 ? 5.4 : 4.5; if (o.lift && !o.house) y.drum(n > 1 ? 2.2 : 1.9, n > 1 ? 2.3 : 1.95, o.lift, x, b, o.z || 0, { cap: false }); if (o.house){ const [hl, hw, hx] = o.house; y.prism(y.shift(y.round(hl, hw, hw * .30, 5, dir > 0 ? .6 : hw * .30), x + hx), b - .4, o.lift + .4, {}); y.rail(y.shift(y.round(hl - .4, hw - .4, hw * .28, 5, .6), x + hx), b + o.lift, { closed: true }); for (const s of [1, -1]) for (let k = -hl / 2 + 1.2; k < hl / 2 - 1; k += 2.1) if (y.rand() < .6) y.port(x + hx + k, b + 1.4, s * (hw / 2), 0, s, .15); } y.drum(n > 1 ? 2.35 : 1.95, n > 1 ? 2.35 : 1.95, .3, x, b + (o.lift || 0), o.z || 0);
+  y.at(x, b + (o.lift || 0) + .28, o.z || 0, yaw, () => { y.at(-.35, 0, 0, 0, () => { gunhouse(y, l, w, 3.0, { front: w * .17, back: w * .07, slope: .74, narrow: .90, top: y.col }); y.slab(.06, .5, w * .5, l * .33, 2.1, 0, y.pal.dark, 0, 'steel', .5); y.box(.9, .5, .9, -.6, 3.0, w * .24); if (n > 1) y.box(.9, .5, .9, -.6, 3.0, -w * .24); y.door(-l / 2 + .02, .25, w * .2, -1, 0); y.ladder(-l / 2 - .05, 0, -w * .22, 3, Math.PI); for (const s of [1, -1]) y.slab(.9, .1, .06, -.4, 1.6, s * w * .475, y.pal.dark); }); for (const s of n > 1 ? [1.06, -1.06] : [0]) y.barrel(l * .30, 1.62, s, 5.4, .22, .105, o.el ?? .10, y.pal.canvas); });
 }
-function carrier(c){
-  const L = m(c.L), B = m(c.B), b = new Builder(), funnels = [];
-  const main = m(7.9), top = m(16.2), dkW = m(33), dkL = m(262);          // hangar deck and flight deck above the waterline
-  const h = hullLoft(L, B, m(c.D), main, { sheerBow: m(1.2), sheerStern: 0, transom: .62, par: .1, bowPow: 1.7, flare: .9, rake: m(5) });
-  b.raw('hull', h.hull); b.raw('flight', h.deck);
-  const hang = top - main - m(.5);
-  b.box('hull', L * .86, hang, B * .96, -L * .015, main);
-  for (const s of [-1, 1]){
-    for (let k = 0; k < 10; k++) b.box('dark', m(11), hang * .62, .05, -L * .39 + k * L * .082, main + hang * .12, s * B * .482); // hangar roller doors
-    b.windows(-L * .015, main + hang * .9, s * (B * .48 + .014), L * .82, 44, true, m(.42));
-    for (const fx of [.34, .22, -.1, -.24, -.37]){ // gallery sponsons with anti-aircraft mounts
-      b.box('steel', m(9), m(.4), m(4), L * fx, top - m(2.6), s * (dkW / 2 + m(1.4))); b.railBox(L * fx, s * (dkW / 2 + m(1.4)), m(9), m(4), top - m(2.2), m(1.05));
-      aa(b, L * fx - m(2), top - m(2.2), s * (dkW / 2 + m(1.6)), m(2.4), s > 0 ? -1.3 : 1.3); aa(b, L * fx + m(2), top - m(2.2), s * (dkW / 2 + m(1.6)), m(2.4), s > 0 ? -1.3 : 1.3);
-    }
-  }
-  // flight deck: 262 x 33 m, rounded ends, painted markings, arrestor wires, lifts
-  b.box('flight', dkL - dkW * .5, m(.5), dkW, -m(.8), top - m(.5));
-  b.cyl('flight', dkW / 2, dkW / 2, m(.5), dkL / 2 - dkW * .28 - m(.8), top - m(.5), 0, 0, 0, 24, .55, 1); b.cyl('flight', dkW / 2, dkW / 2, m(.5), -dkL / 2 + dkW * .28 - m(.8), top - m(.5), 0, 0, 0, 24, .55, 1);
-  b.box('flight', m(18), m(.5), m(11), -m(6), top - m(.5), -(dkW / 2 + m(5.5)));  // deck-edge lift, port side
-  for (let k = 0; k < 19; k++) b.box('white', m(7), .02, m(.6), (k - 9) * m(13), top);
-  for (const s of [-1, 1]) b.box('white', dkL * .9, .02, m(.45), 0, top, s * (dkW / 2 - m(1.5)));
-  for (const ex of [.2, -.22]){ for (const s of [-1, 1]){ b.box('dark', m(14), .025, m(.3), L * ex, top, s * m(6.5)); b.box('dark', m(.3), .025, m(13), L * ex + s * m(7), top); } }
-  for (let k = 0; k < 9; k++) b.box('dark', m(.25), .03, dkW * .86, -L * (.2 + k * .024), top);
-  // island, starboard: stacked bridges, the stack, tripod mast and radar; twin 5-inch mounts fore and aft of it
-  const ix = L * .07, iz = dkW / 2 - m(1.2);
-  b.box('steel', m(34), m(4.6), m(5.4), ix, top, iz); b.box('steel', m(22), m(3.4), m(5), ix + m(3), top + m(4.6), iz); b.box('steel', m(13), m(3), m(4.6), ix + m(6.5), top + m(8), iz);
-  b.railBox(ix, iz, m(34), m(5.4), top + m(4.6), m(1.05)); b.railBox(ix + m(3), iz, m(22), m(5), top + m(8), m(1.05));
-  b.windows(ix + m(6.5), top + m(9.6), iz - m(2.32), m(12), 9, true, m(.42)); b.windows(ix + m(13.02), top + m(9.6), iz, m(4), 4, false, m(.42)); b.windows(ix + m(3), top + m(6.4), iz - m(2.52), m(20), 12, true, m(.42));
-  b.cyl('steel', m(2.6), m(3.1), m(11), ix - m(7), top + m(4.6), iz, 0, .12, 14, 1.9, 1); b.cyl('dark', m(2.7), m(2.6), m(1.2), ix - m(7.7), top + m(15), iz, 0, .12, 14, 1.9, 1);
-  funnels.push([ix - m(8.6), top + m(17), iz]);
-  const mastTop = m(46);
-  b.rod('dark', m(.4), ix + m(6.5), top + m(11), iz, ix + m(6.5), mastTop, iz, 6);
-  for (const s of [-1, 1]) b.rod('dark', m(.24), ix + m(6.5) + s * m(3.4), top + m(11), iz, ix + m(6.5), mastTop * .86, iz, 4);
-  b.radar(ix + m(6.5), mastTop * .8, iz, m(7), m(4)); b.rod('dark', m(.14), ix + m(6.5), mastTop * .9, iz - m(5), ix + m(6.5), mastTop * .9, iz + m(5), 4); b.box('glow', .05, .05, .05, ix + m(6.5), mastTop, iz);
-  for (const t of [[.2, 0], [.168, 2.6], [-.035, 2.6], [-.068, 0]]){
-    if (t[1]) b.cyl('steel', m(2.3), m(2.5), m(t[1]), L * t[0], top, iz - m(.4), 0, 0, 0, 12);
-    smallTurret(b, L * t[0], top + m(t[1]), iz - m(.4), m(4.8), t[0] > 0 ? 0 : Math.PI);
-  }
-  // air group spotted aft, wings overlapping
-  const ws = m(13) / 1.05;
-  for (let k = 0; k < 14; k++) aircraft(b, -L * (.13 + .026 * k), top, (k % 2 ? 1 : -1) * m(7.5), ws, k % 2 ? -.3 : .3);
-  aircraft(b, L * .25, top, -m(3), ws, 0);
-  deckRails(b, h, L, .4, .47);
-  const g = b.build(); g.userData = { funnels, L, B, deck: top }; return g;
+function pole(y, x, b, top, yard, rake = .06){ const X = k => x - (k - b) * rake; y.bar(.30, [x, b, 0], [X(top), top, 0], { r1: .10 }); for (const [k, w] of [[.70, yard], [.84, yard * .62]]){ const hh = b + (top - b) * k; y.bar(.10, [X(hh), hh, -w], [X(hh), hh, w], { r1: .05 }); for (const s of [1, -1]) y.wire([X(hh), hh, s * w], [X(b + (top - b) * (k + .14)), b + (top - b) * (k + .14), 0]); } y.ladder(x - .35, b + .5, 0, (top - b) * .62, Math.PI); y.slab(.12, .14, .12, X(top), top, 0, [.9, .6, .3], 0, 'glow'); return X; }
+const tubes = (y, x, b, z, n, yaw) => y.at(x, b, z, yaw, () => { y.drum(1.7, 1.8, .55, 0, 0, 0); for (let k = 0; k < n; k++){ const q = (k - (n - 1) / 2) * .74; y.bar(.33, [-3.6, .98, q], [3.9, .98, q], { seg: 9 }); y.bar(.36, [3.5, .98, q], [3.9, .98, q], { seg: 9 }); y.bar(.28, [3.88, .98, q], [3.92, .98, q], { col: [.01, .01, .012], seg: 9 }); } y.slab(1.2, .5, n * .76, -1.6, 1.25, 0, y.col); y.prism(y.round(1.7, 1.7, .7, 4), 1.3, 1.1, {}); });
+
+function cruiser(c, y){
+  const P = y.pal, h = hull(y, c, { mid: 5.3, bow: 3.3, sheerAt: .0, stern: -.2, transom: .45, tuck: .03, run: .24, par: .02, bowFull: 1.8, rake: 6.2, foot: 2.4, counter: 3.4, split: 5.25, anchor: [71, 6.4, .75], screws: [[-66, -4.2, 4.3, 1.7]], rudders: [[-72, 0, 4.4, 4]] }); h.rails(-81, 79); h.ports(-70, 64, x => h.deck(x) - 1.9, 2.9, .10); h.ports(-46, 50, 2.35, 4.2, .06); hullNumber(y, h, '51', 63, 4.6, .95);
+  const b0 = x => h.top(x); five38(y, 53, b0(53), 1, 2); five38(y, 45.4, b0(45.4), 1, 2, { lift: 2.8, house: [10.5, 8.0, -.6] }); five38(y, 37.8, b0(37.8), 1, 2, { lift: 5.6, house: [8.4, 6.6, -1.2] }); five38(y, -44.4, b0(-44), -1, 2, { lift: 5.4, house: [8.6, 6.4, .8] }); five38(y, -52, b0(-52), -1, 2, { lift: 2.7, house: [10.5, 7.6, .8] }); five38(y, -59.6, b0(-59.6), -1, 2); for (const s of [1, -1]) five38(y, -28, b0(-28), -1, 2, { z: s * 5.2, yaw: s * .22 });
+  const d0 = h.deck(0) + .1, d1 = d0 + 2.6, d2 = d1 + 2.5; y.prism(y.shift(y.round(50, 11.2, 4.5, 5, 3), 18), d0 - .4, 3.0, {}); y.prism(y.shift(y.round(26, 9.0, 3.6, 5, 3), -31), d0 - .4, 3.0, {}); y.rail(y.shift(y.round(49.6, 10.8, 4.3, 5, 2.8), 18), d1, { closed: true }); y.prism(y.shift(y.round(27, 8.8, 4.2, 6, 2), 23), d1, 2.5, {}); y.deck(y.shift(y.round(28, 10.4, 4.8, 6, 2), 22.6), d2, {});
+  for (let x = -5; x < 41; x += 2.3) for (const s of [1, -1]) if (y.rand() < .7) y.port(x, d0 + 1.4, 5.6 * s, 0, s, .16); for (let x = 12; x < 34; x += 2.1) for (const s of [1, -1]) if (y.rand() < .6) y.port(x, d1 + 1.35, 4.4 * s, 0, s, .2); for (const s of [1, -1]) for (const x of [30, 8, -2]) y.door(x, d0, 5.6 * s, 0, s);
+  const br = y.shift(y.round(11, 7.6, 3.6, 7, 1), 26); y.prism(br, d2, 2.5, {}); y.deck(y.shift(y.round(13, 10.4, 4.8, 7, 1.2), 25.6), d2 + 2.5, {}); const wh = y.shift(y.round(9.6, 6.6, 3.1, 7, .8), 25.6); y.prism(wh, d2 + 2.5, 2.6, {}); y.glassBand(wh, d2 + 3.75, .82, { from: -.05, lit: .5 }); y.deck(y.shift(y.round(11.4, 8.6, 4, 7, 1), 25.4), d2 + 5.1, {}); for (const s of [1, -1]){ y.search(22.6, d2 + 5.1, s * 3.3, .5, s > 0 ? -1.4 : 1.4); y.aa20(29, d2 + 5.1, s * 2.7, s > 0 ? -.7 : .7); y.aa20(30.5, d2 + 2.5, s * 3.6, s > 0 ? -.9 : .9); } y.prism(y.shift(y.round(5, 4.6, 2, 5), 25), d2 + 5.1, 1.9, {}); director37(y, 25, d2 + 7);
+  const X = pole(y, 17.8, d2, 41, 5.4); y.deck(y.shift(y.round(3.2, 3.2, 1.5, 5), X(28)), 28.4, { h: .9 }); y.lattice(X(40) + .5, 38.4, 0, 4.4, 2.4, 6, 4); y.drum(.6, .7, .8, X(28.5), 29.0, 0); y.bar(.03, [X(41), 41, 0], [X(41), 45, 0], { seg: 3 });
+  funnel(y, 9.4, d1, 21.4, 5.8, 3.9, .07); funnel(y, -10.2, d0 + .2, 20.4, 5.8, 3.9, .07); y.prism(y.shift(y.round(9, 6.6, 2.4, 4), 9.4), d1, 1.6, {}); y.prism(y.shift(y.round(9, 6.6, 2.4, 4), -10.2), d0 - .3, 3.2, {});
+  const X2 = pole(y, -17.5, d0, 33, 3.6); y.lattice(X2(30) + .4, 29, 0, 2.4, 1.6, 4, 3); const ay = d0 + 2.6; y.prism(y.shift(y.round(10, 6, 2, 4), -31), ay, 2.6, {}); y.deck(y.shift(y.round(11, 8, 2.6, 4), -31), ay + 2.6, {}); director37(y, -33.5, ay + 2.6, 0, Math.PI); y.rail(y.shift(y.round(25.6, 8.6, 3.4, 5, 2.8), -31), ay, { closed: true });
+  for (const s of [1, -1]){ tubes(y, -1.4, d0 + .1, s * 5.4, 4, s * -.05); y.aa40(-20.5, d0 + 2.0, s * 4.3, s > 0 ? -1.4 : 1.4); y.drum(2.2, 2.3, 2, -20.5, d0, s * 4.3, { cap: false }); y.aa40(14.5, d2, s * 3.7, s > 0 ? -1.3 : 1.3, 2); y.aa40(-26.5, ay + 2.6, s * 2.2, s > 0 ? -1.7 : 1.7, 2); for (const gx of [3, 0, -14, -68, -71]) y.aa20(gx, gx > -20 && gx < 5 ? h.top(gx, 6) : h.top(gx, 3), s * (gx < -60 ? 3.2 : 6.9), s > 0 ? -1.5 : 1.5); y.boat(3.6, d1 + .1, s * 4.0, 7.9, 0); y.davit(.8, d1, s * 5.2, s, 3.8, 1.8); y.davit(6.4, d1, s * 5.2, s, 3.8, 1.8); y.raft(20, d0 + 1.4, s * 5.65, 0, s); y.raft(17, d0 + 1.4, s * 5.65, 0, s); y.raft(-36, d0 + 1.4, s * 4.55, 0, s); y.raft(33, d1 + 1.4, s * 4.3, 0, s); }
+  y.prism(y.shift(y.rect(.8, 8, .1), 59.4), h.top(59.4) - .1, 1.0, { over: y.shift(y.rect(.2, 8, .1), 59) }); for (const [bx, k] of [[72, .5], [62, .75], [30, .92], [-4, .93], [-40, .92], [-66, .85], [-78, .6]]) for (const s of [1, -1]) y.bitts(bx, h.top(bx, h.half(bx) * k), s * h.half(bx) * k, .18); clutter(y, h, [[60, 72, 1, 2.5, 6], [-64, -78, 1, 3, 8], [-42, 30, 6.4, 7.3, 16], [8, 32, 3, 4.6, 7, d2], [-3, 14, 3.5, 4.6, 5, d1], [-40, -22, 3, 3.9, 6, ay]]);
+  for (let k = 0; k < 2; k++) for (const s of [1, -1]) y.at(-79 + k * 0, h.top(-79, 2), s * 2.4, 0, () => { for (let i = 0; i < 5; i++) y.bar(.36, [-i * .8 + 1, .5, -.75], [-i * .8 + 1, .5, .75], { col: P.dark, seg: 8 }); }); y.bar(.07, [80.5, h.deck(80), 0], [81.4, h.deck(80) + 4, 0]); y.bar(.07, [-81, h.deck(-81), 0], [-82.4, h.deck(-81) + 5, 0]);
+  const my = d2 + (41 - d2) * .70; for (const s of [1, -1]){ y.wire([X(my), my, s * 5.2], [X2(26), 26.5, s * 3.4], .4); y.wire([X(my), my, s * 5.2], [15, d2, s * 4.6]); y.wire([X(my), my, s * 3.4], [17, d2, s * 4.8]); y.wire([X(36), 36, 0], [70, h.deck(70) + .5, s * .8], .5); y.wire([X2(31), 31, 0], [-76, h.deck(-76) + 1, s * 1.5], .4); } y.hoist([X(my), my, 4.4], [15.4, d2 + .8, 4.6], 4);
+  return { h, deck: d0 + 1 };
+}
+function destroyer(c, y){
+  const P = y.pal, h = hull(y, c, { mid: 3.9, bow: 3.2, sheerAt: -.12, stern: -.15, transom: .55, tuck: .025, run: .24, par: .02, bowFull: 1.75, rake: 4.6, foot: 1.8, counter: 2.2, split: 4.05, anchor: [50.5, 5.3, .6], screws: [[-49, -3.6, 2.7, 1.55]], rudders: [[-53.5, 0, 3.6, 3]] }); h.rails(-56, 55.5); h.ports(-44, 42, x => h.deck(x) - 1.5, 2.8, .10); hullNumber(y, h, '445', 43.5, 3.7, .95);
+  const T = x => h.top(x), d0 = h.deck(8) + .1, d1 = d0 + 2.4, d2 = d1 + 2.4; five38(y, 38.6, T(38.6), 1, 1); y.prism(y.shift(y.round(26, 7.6, 3.4, 5, 1.2), 21), d0 - .6, 3.0, {}); five38(y, 30.6, d1, 1, 1); y.rail(y.shift(y.round(25.6, 7.2, 3.2, 5, 1), 21), d1, { closed: true });
+  y.prism(y.shift(y.round(13.4, 6.6, 2.4, 5, .8), 18.4), d1, 2.4, {}); y.deck(y.shift(y.round(14.4, 9.2, 3.2, 6, .9), 18.4), d2, {}); const wh = y.shift(y.round(8.4, 6.2, 2.7, 7, .6), 19.8); y.prism(wh, d2, 2.5, {}); y.glassBand(wh, d2 + 1.25, .72, { from: -.02, lit: .55 }); y.deck(y.shift(y.round(9.6, 7.4, 3, 6, .8), 19.4), d2 + 2.5, {}); y.prism(y.shift(y.round(4, 4, 1.7, 5), 18.6), d2 + 2.5, 1.5, {}); director37(y, 18.6, d2 + 4);
+  for (const s of [1, -1]){ for (let x = 11; x < 32; x += 2.2) if (y.rand() < .75) y.port(x, d0 + 1.2, 3.8 * s, 0, s, .2); for (let x = 13; x < 23; x += 2) if (y.rand() < .75) y.port(x, d1 + 1.2, 3.3 * s, 0, s, .25); y.door(13, d0 - .1, 3.8 * s, 0, s); y.aa40(25.6, d1, s * 2.6, s > 0 ? -.9 : .9, 2); y.search(15.6, d2 + 2.5, s * 2.8, .42, s > 0 ? -1.4 : 1.4); y.raft(28, d0 + 1.3, s * 3.85, 0, s); y.raft(16.5, d1 + 1.2, s * 3.35, 0, s); y.aa20(12.2, d1, s * 2.7, s > 0 ? -1.5 : 1.5); }
+  const X = pole(y, 10.4, d1, 31, 4.0); y.deck(y.shift(y.round(2.4, 2.4, 1.1, 5), X(23)), 23.4, { h: .8 }); y.drum(.45, .5, .7, X(23.5), 23.9, 0); y.lattice(X(30) + .4, 28.6, 0, 3.6, 1.9, 6, 4); y.bar(.03, [X(31), 31, 0], [X(31), 34.5, 0], { seg: 3 });
+  // machinery casing with the stacks and torpedo tubes on top, then the after house
+  const m0 = h.deck(-6) + .05, m1 = m0 + 2.5; y.prism(y.shift(y.round(29, 5.4, 1.4, 3, 1), -6.2), m0 - .4, 2.9, {}); y.rail(y.shift(y.round(28.6, 5.0, 1.2, 3, .8), -6.2), m1, { closed: true }); funnel(y, 4.2, m1, 15.6, 4.7, 2.9, .06, { pipes: [.4] }); funnel(y, -9.6, m1, 15.0, 4.7, 2.9, .06, { pipes: [-.4] }); tubes(y, -2.7, m1, 0, 5, Math.PI); tubes(y, -17.0, m1, 0, 5, Math.PI); for (const s of [1, -1]) for (let x = -19; x < 7; x += 2.6) if (y.rand() < .5) y.port(x, m0 + 1.3, 2.72 * s, 0, s, .1);
+  const a0 = h.deck(-32), a1 = a0 + 2.45; y.prism(y.shift(y.round(23, 6.2, 2, 4, 2), -33), a0 - .4, 2.85, {}); y.rail(y.shift(y.round(22.6, 5.8, 1.8, 4, 1.8), -33), a1, { closed: true }); five38(y, -25.8, a1, -1, 1); y.drum(1.9, 2.0, 2.2, -32, a1, 0, { cap: false }); y.aa40(-32, a1 + 2.0, 0, Math.PI, 2); five38(y, -39, a1, -1, 1); five38(y, -47, T(-47), -1, 1);
+  for (const s of [1, -1]){ y.boat(6.5, m0 + .3, s * 4.6, 7.4, 0); y.davit(4, m0, s * 5.0, s, 3.6, 1.6); y.davit(9, m0, s * 5.0, s, 3.6, 1.6); for (const gx of [-12.5, -15, -36, -51.5]) y.aa20(gx, gx < -50 ? T(gx) : h.top(gx, 4.6), s * (gx < -50 ? 1.6 : 4.7), s > 0 ? -1.5 : 1.5); y.raft(-29, a0 + 1.3, s * 3.15, 0, s); y.raft(-35, a0 + 1.3, s * 3.15, 0, s); for (let i = 0; i < 6; i++) y.bar(.29, [-52.6 - i * .62, h.top(-54, 3) + .55 - i * .03, s * 3.4 - .7], [-52.6 - i * .62, h.top(-54, 3) + .55 - i * .03, s * 3.4 + .7], { col: P.dark, seg: 8 }); for (const e of [-.8, .8]) y.bar(.05, [-52, h.top(-54, 3) + .28, s * 3.4 + e], [-56.6, h.top(-54, 3) + .1, s * 3.4 + e], { seg: 4, col: P.dark }); for (const kx of [-22, -26, -30]) { y.drum(.2, .3, .6, kx, h.top(kx, 5), s * 5.1, { col: P.dark }); y.bar(.29, [kx - .5, h.top(kx, 5) + .9, s * 5.1], [kx + .5, h.top(kx, 5) + .9, s * 5.1], { col: P.dark, seg: 8 }); } }
+  for (const [bx, k] of [[51, .5], [44, .74], [14, .92], [-14, .93], [-44, .9], [-54, .8]]) for (const s of [1, -1]) y.bitts(bx, h.top(bx, h.half(bx) * k), s * h.half(bx) * k, .15); clutter(y, h, [[42.5, 50, .7, 1.6, 5], [-48, -52, 1, 2, 3], [-20, 10, 3.9, 5.1, 13], [-42, -22, 3.9, 5, 6], [13, 24, 2.8, 4, 4, d2], [-18, 4, 1.6, 2.2, 4, m1]]); y.bar(.06, [56, h.deck(56), 0], [56.8, h.deck(56) + 3.4, 0]); y.bar(.06, [-56.4, h.deck(-56), 0], [-57.6, h.deck(-56) + 4, 0]);
+  const my = d1 + (31 - d1) * .70; for (const s of [1, -1]){ y.wire([X(my), my, s * 3.8], [8.5, d1, s * 3]); y.wire([X(my), my, s * 2.6], [11, d2, s * 4]); y.wire([X(28), 28, 0], [50, h.deck(50) + .4, s * .5], .4); y.wire([X(my), my, s * 3.8], [-9.8, 14.6, s * .6], .3); } y.wire([X(29), 29, 0], [-32, a1 + 3.4, 0], .6); y.hoist([X(my), my, 3.2], [9, d1 + .7, 3.0], 3);
+  return { h, deck: d0 + .8 };
 }
 
-/* ---------- submarine: I-400 class, with its aircraft hangar and offset conning tower ---------- */
-function submarine(c){
-  const L = m(c.L), B = m(c.B), b = new Builder(), deck = m(3.4);
-  const h = hullLoft(L, B, m(c.D), deck, { sheerBow: m(1.6), sheerStern: 0, transom: .12, par: 0, bowPow: 1.9, flare: .15, rake: m(2), paint: [.16, .18, .2], red: [.07, .075, .08] });
-  b.tint = [.2, .22, .25]; b.raw('hull', h.hull); b.raw('dark', h.deck);
-  for (const s of [-1, 1]) for (let k = 0; k < 34; k++) b.box('dark', m(1.6), m(.45), .03, -L * .4 + k * L * .024, deck - m(.9), s * (h.beamAt(-L * .4 + k * L * .024) + .006)); // limber holes
-  // hangar tube: 31 m long, with its door facing the catapult
-  const hx = -L * .03, hr = m(2.1), hl = m(31), hz = m(.6);
-  b.cyl('sub', hr, hr, hl, hx, deck + hr * .9 - hl / 2, hz, 0, Math.PI / 2, 18);
-  b.add('sub', new THREE.SphereGeometry(hr, 16, 10), hx + hl / 2, deck + hr * .9, hz, 0, 0, 0, .55, 1, 1);
-  b.box('sub', hl * .96, hr * .9, hr * 2.2, hx, deck, hz);
-  b.box('dark', m(26), m(.35), m(1.6), hx + hl / 2 + m(14.5), deck, hz);                    // catapult track
-  // conning tower, offset to port over the hangar
-  const sx = hx + m(1), sz = hz - m(2.2), st = deck + hr * 1.9;
-  b.cyl('sub', m(1.9), m(2.2), m(6.2), sx, st - m(1.2), sz, 0, 0, 16, 3.3, 1); b.box('sub', m(9), m(.9), m(3.2), sx + m(.6), st + m(5), sz);
-  b.windows(sx + m(6.3), st + m(3.6), sz, m(2.6), 3, false, m(.4));
-  for (const s of [-1, 1]) b.box('sub', m(4.5), m(.3), m(3.4), sx + m(2), st + m(1.4), sz + s * m(3));
-  b.rod('dark', m(.22), sx, st + m(5), sz, sx, st + m(11), sz, 6); b.rod('dark', m(.18), sx - m(2.2), st + m(5), sz, sx - m(2.2), st + m(9.5), sz, 6); b.rod('dark', m(.35), sx + m(3), st + m(5), sz, sx + m(3), st + m(8), sz, 6);
-  b.railBox(sx + m(.6), sz, m(8.6), m(3), st + m(5.9), m(1));
-  // triple 25 mm mounts along the hangar top, 14 cm deck gun aft, crane forward
-  for (const fx of [-.14, -.05, .06]) aa(b, L * fx, deck + hr * 1.9, hz + m(.8), m(2.2), .4);
-  const gx = -L * .29;
-  b.cyl('dark', m(1.3), m(1.5), m(.9), gx, deck, 0, 0, 0, 10); b.box('steel', m(2.4), m(1.7), m(1.9), gx, deck + m(.9)); gun(b, gx - m(1), deck + m(1.9), 0, m(5.6), m(.17), Math.PI, .1);
-  b.rod('steel', m(.3), L * .2, deck, -m(3.4), L * .2, deck + m(1.2), -m(3.4), 5); b.rod('steel', m(.22), L * .2, deck + m(1.2), -m(3.4), L * .2 + m(11), deck + m(1.6), -m(3.4), 5);
-  for (const s of [-1, 1]){ b.box('sub', m(5), m(.3), m(4.6), L * .41, m(.3), s * m(4.4)); b.box('sub', m(5.5), m(.3), m(4.6), -L * .45, -m(.4), s * m(3.6)); }
-  b.box('sub', m(5.5), m(5), m(.3), -L * .463, -m(.8));
-  b.rod('dark', .012, L * .47, deck + m(.4), 0, sx + m(3), st + m(8), sz, 3); b.rod('dark', .012, sx - m(2.2), st + m(9.5), sz, -L * .44, deck + m(.4), 0, 3); // jumping wire
-  for (let k = 0; k < 20; k++){ const x0 = -L * .42 + k * L * .044; for (const s of [-1, 1]) b.rail(x0, s * h.beamAt(x0) * .94, x0 + L * .044, s * h.beamAt(x0 + L * .044) * .94, deck, m(1)); }
-  const g = b.build(); g.userData = { funnels: [], L, B, deck: deck + m(1) }; return g;
+/* ---------- aircraft ---------- */
+function floatplane(y, s){ warbird(y, s, { floats: true, col: [.16, .20, .17], fold: false }); }
+function warbird(y, span, o = {}){ // single-engined machine, nose toward +x, wheels at y = 0
+  const L = span * .80, col = o.col || [.085, .115, .175], low = o.low || col.map(v => v * 1.7), n = o.fine ? 14 : y.detail > 1 ? 8 : 6, m = o.fine ? 14 : y.detail > 1 ? 9 : 6, hy = o.floats ? 1.5 : span * .165, rad = span * .062;
+  const tilt = o.air || o.floats ? 0 : .16; y.at(0, hy, 0, 0, () => {
+    const R = t => rad * (t < .08 ? .80 + t * 2.5 : t < .42 ? 1.0 + .10 * Math.sin((t - .08) / .34 * Math.PI) : pw(1 - (t - .42) / .58, .78) * .98 + .06), X = t => L * (.40 - t), C = (i, j) => { const t = i / n, a = j / m * 6.28319, r = R(t), top = Math.sin(a) > 0 ? 1.12 : 1; return [X(t), Math.sin(a) * r * top + .10 * rad * t * 4, Math.cos(a) * r * .92]; };
+    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++){ const q = [C(i, j), C(i + 1, j), C(i + 1, j + 1), C(i, j + 1)], N = (a, k) => { const v = k / m * 6.28319; return [.05, Math.sin(v), Math.cos(v)]; }; y.patch('steel', q[1], q[0], q[3], q[2], N(0, j), N(0, j), N(0, j + 1), N(0, j + 1), 1, 1, Math.sin((j + .5) / m * 6.28319) < -.35 ? low : col); }
+    y.bar(rad * .82, [L * .398, 0, 0], [L * .402, 0, 0], { col: [.02, .02, .022] }); y.ball(rad * .42, L * .41, 0, 0, { sx: 1.6, col: [.10, .10, .11] }); // cowling and boss
+    // canopy
+    const cx = L * .055, cl2 = L * .20; y.at(cx, rad * .98, 0, 0, () => { y.ball(1, 0, 0, 0, { sx: cl2 / 2, sy: rad * .85, sz: rad * .62, from: 0, mat: 'glass', col: [1, 1, 1] }); if (y.detail > 1) for (const k of [-.55, -.15, .25, .62]){ const w = Math.sqrt(1 - k * k); for (let j = 0; j < 6; j++){ const a = j / 6 * Math.PI, b = (j + 1) / 6 * Math.PI; y.bar(rad * .035, [k * cl2 / 2, Math.sin(a) * rad * .87 * w, Math.cos(a) * rad * .64 * w], [k * cl2 / 2, Math.sin(b) * rad * .87 * w, Math.cos(b) * rad * .64 * w], { seg: 3, caps: false, col }); } } });
+    // tapered wings with a little dihedral; folded machines swing theirs back along the fuselage
+    const wing = (x, yy, half, cr, ct, th, dih, sweep, rot, side, c2 = col) => { const k = o.fine ? 8 : 4, S = (u, v, up) => { const ch = (cr + (ct - cr) * u) * (u > .93 ? Math.sqrt(Math.max(.05, 1 - ((u - .93) / .075) ** 2)) : 1), prof = up * th * ch * (.16 + Math.sin(Math.min(1, v * 1.7) * Math.PI / 1.7 + .15)) * (1 - v) * 1.6; return [x + ch * (.35 - v) - sweep * u * half, yy + dih * u * half + prof, side * (rad * .5 + u * half)]; }; const go = () => { for (let i = 0; i < k; i++) for (let j = 0; j < 4; j++) for (const up of [1, -1]){ const q = [S(i / k, j / 4, up), S((i + 1) / k, j / 4, up), S((i + 1) / k, (j + 1) / 4, up), S(i / k, (j + 1) / 4, up)]; ((up > 0) === (side > 0)) ? q.reverse() : 0; y.quad('steel', ...q, up > 0 ? c2 : low); } }; go(); };
+    if (o.fold){ for (const s of [1, -1]){ wing(L * .10, -rad * .35, span * .12, span * .235, span * .215, .13, .08, 0, 0, s); y.at(L * .02, rad * .1, s * (rad * 1.25 + span * .04), s * 1.48, () => y.at(0, 0, 0, 0, () => { const k = 4, c0 = span * .2, c1 = span * .11, H = span * .36; for (let i = 0; i < k; i++){ const a = i / k, b = (i + 1) / k, w0 = c0 + (c1 - c0) * a, w1 = c0 + (c1 - c0) * b, q = [[s * .0, w0 * .5, -s * a * H * 0], [0, 0, 0]]; void q; const P = (u, w, e) => [e, -w, -(u * H) * s * s]; y.quad('steel', P(a, w0 * .55, .05), P(b, w1 * .55, .05), P(b, -w1 * .45, .05), P(a, -w0 * .45, .05), col); y.quad('steel', P(a, -w0 * .45, -.05), P(b, -w1 * .45, -.05), P(b, w1 * .55, -.05), P(a, w0 * .55, -.05), low); } })); } }
+    else for (const s of [1, -1]){ wing(L * .10, -rad * .35, span * .5 - rad * .5, span * .235, span * .10, .13, .075, .03, 0, s); if (o.star !== false){ const c0 = [L * .055, rad * .28, s * span * .33]; y.at(...c0, 0, () => { const r = span * .042; y.flat('steel', Array.from({ length: 10 }, (_, i) => [Math.cos(i * .628) * r, Math.sin(i * .628) * r]), .02, 1, [.03, .05, .14]); y.flat('steel', Array.from({ length: 10 }, (_, i) => { const q = i % 2 ? r * .40 : r * .95; return [Math.cos(i * .628) * q, Math.sin(i * .628) * q]; }), .035, 1, [.62, .62, .60]); }); } }
+    for (const s of [1, -1]) wing(-L * .515, rad * .32, span * .185, span * .105, span * .06, .10, .02, .05, 0, s); // tail
+    const F = [[-L * .44, rad * .5], [-L * .53, rad * 2.5], [-L * .60, rad * 2.55], [-L * .615, rad * .1]]; for (const s of [1, -1]){ const q = F.map(p => [p[0], p[1], s * rad * .06]); if (s > 0) q.reverse(); y.quad('steel', ...q, col); }
+    if (o.air) y.at(L * .425, 0, 0, 0, () => { for (let i = 0; i < 18; i++){ const a = i / 18 * 6.28319, b = (i + 1) / 18 * 6.28319, r = span * .155; y.tri('disc', [0, 0, 0], [0, Math.cos(a) * r, Math.sin(a) * r], [0, Math.cos(b) * r, Math.sin(b) * r], [1, 1, 1]); y.tri('disc', [0, 0, 0], [0, Math.cos(b) * r, Math.sin(b) * r], [0, Math.cos(a) * r, Math.sin(a) * r], [1, 1, 1]); } });
+    else for (let i = 0; i < 3; i++){ const a = i * 2.094 + .5; y.at(L * .425, 0, 0, 0, () => { const r = span * .15, C2 = Math.cos(a), S2 = Math.sin(a), q = (l, w) => [w * .3, C2 * l - S2 * w, S2 * l + C2 * w]; for (const k of [1, -1]){ const e = [q(.1, -.10), q(r, -.12), q(r, .12), q(.1, .10)]; if (k < 0) e.reverse(); y.quad('steel', ...e, y.pal.black); } }); }
+    if (o.floats) { y.bar(rad * .62, [L * .40, -1.25, 0], [-L * .34, -1.05, 0], { r1: rad * .2, col: low }); for (const k of [.16, -.12]) for (const s of [1, -1]) y.bar(.06, [L * k, -.95, 0], [L * k, -rad * .5, s * rad * .8], { seg: 3, col }); }
+    else if (!o.air) { for (const s of [1, -1]){ y.bar(.07, [L * .13, -rad * .4, s * span * .14], [L * .17, -hy + .35, s * span * .145], { seg: 4, col: low }); y.bar(.36, [L * .17, -hy + .36, s * span * .145 - .1], [L * .17, -hy + .36, s * span * .145 + .1], { seg: 9, col: [.02, .02, .02] }); } }
+    if (o.bomb) y.ball(rad * .34, L * .05, -rad * 1.35, 0, { sx: 3.2, col: [.10, .11, .08] });
+  }, tilt);
 }
 
+/* ---------- carrier: Essex class ---------- */
+function carrier(c, y){
+  const P = y.pal, main = 8.0, top = 16.8, W = 32.9, h = hull(y, c, { mid: main, bow: 1.6, sheerAt: .30, stern: 0, transom: .62, tuck: .03, run: .30, par: .08, bowFull: 1.9, rake: 7.5, foot: 3, counter: 6, anchor: [113, 6.4], screws: [[-108, -5.4, 4.4, 2.2], [-98, -5.2, 9.2, 2.2]], rudders: [[-116, 0, 6, 5.4]] });
+  h.ports(-112, 100, 5.2, 3.6, .10); h.ports(-80, 86, 2.6, 5.3, .06); h.rails(100, 128); h.rails(-131, -118);
+  // hangar sides: roller-curtain openings between plated bays, galleries hung under the deck edge
+  const hx0 = -114, hx1 = 101, zs = 13.2, ht = top - .55; const open = x => { const k = ((x + 200) % 19.5); return k > 5.2 && k < 17.4 && x < 88 && x > -106; }; for (const s of [1, -1]){ let run = hx0; const st = 1.3; for (let x = hx0; x <= hx1; x += st){ const o0 = open(x + .01), o1 = open(x + st) || x + st > hx1; if (!o0 && o1){ y.slab(x + st - run, ht - main, .5, (run + x + st) / 2, main, s * zs, y.col); run = x + st; } if (o0 && !open(x + st)){ const a = run, b = x + st; run = b; const shut = y.rand() < .42; y.slab(b - a, 1.5, .5, (a + b) / 2, ht - 1.5, s * zs, y.col); y.slab(b - a, .9, .42, (a + b) / 2, main, s * zs, y.col); if (shut) for (let k = 0; k < 9; k++) y.slab(b - a, .56, .12, (a + b) / 2, main + .9 + k * .64, s * (zs - .1), P.dark); } } if (run < hx1) y.slab(hx1 - run, ht - main, .5, (run + hx1) / 2, main, s * zs, y.col); }
+  y.flat('steel', y.rect(hx1 - hx0, zs * 2).map(p => [p[0] + (hx0 + hx1) / 2, p[1]]), main + .15, 1, [.05, .055, .06], 6); y.prism(y.shift(y.round(6, 26, 3, 4), 101), main, ht - main, { topMat: null }); y.prism(y.shift(y.rect(5, 25), -115), main, ht - main, { topMat: null }); for (let k = -5; k <= 5; k++){ const x = k * 19.5 + 4; y.slab(.3, 1.0, zs * 1.96, x, ht - 1.05, 0, P.dark); } for (let x = -96; x < 84; x += 9.75) y.slab(.35, .35, .9, x, ht - .4, 0, [.55, .42, .22], 0, 'glow');
+  for (let k = 0; k < 12; k++){ const x = y.rnd(-90, 78), z = y.rnd(-7, 7); y.at(x, main + .2, z, y.rnd(-.4, .4), () => warbird(y, 13, { fold: true })); }
+  // flight deck: 262 m of stained timber with rounded ends, deck-edge lift to port
+  const dk = y.shift(y.round(262.6, W, 7, 6, 7), -1.2), Sd = ht; y.prism(dk, Sd, top - Sd, { topMat: null, bevel: 0, bottom: true, col: P.dark }); { const nx = y.detail > 1 ? 88 : 44, nz = 8, half = x => { const e = Math.min(x + 132.5, 130.1 - x); return W / 2 - (e < 7 ? 7 - Math.sqrt(Math.max(0, 49 - (7 - e) ** 2)) : 0); }; for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++){ const x0 = -132.5 + 262.6 * i / nx, x1 = -132.5 + 262.6 * (i + 1) / nx, q = (x, k) => [x, top, half(x) * (k / nz * 2 - 1)]; y.quad('flight', q(x0, j), q(x0, j + 1), q(x1, j + 1), q(x1, j), [1, 1, 1]); } }
+  y.prism(y.shift(y.rect(18.3, 9.2, .3), -4, -(W / 2 + 4.2)), Sd, top - Sd, { topMat: 'flight', bottom: true }); for (const e of [-12.5, 4.5]) y.bar(.35, [e, top - 6, -zs - .3], [e, top - .8, -(W / 2 + 8.2)], { col: P.dark });
+  const paintRow = (x, z, l, w) => y.slab(l, .018, w, x, top, z, P.white); for (let k = 0; k < 17; k++) paintRow((k - 8) * 14.4, 0, 7.2, .45); for (const s of [1, -1]) for (let k = 0; k < 34; k++) paintRow(-122 + k * 7.3, s * (W / 2 - 3.2), 4.4, .28); figures(y, '9', (u, v) => [112 + v, top + .03, u - 2.6], 5.2, .13); for (const [lx, l, w] of [[78, 14.6, 13.4], [-86, 14.6, 13.4]]) for (const [a, b, e, f] of [[0, -w / 2, l, .16], [0, w / 2, l, .16], [-l / 2, 0, .16, w], [l / 2, 0, .16, w]]) y.slab(e, .02, f, lx + a, top, b, P.dark); for (let k = 0; k < 12; k++) y.bar(.035, [-118 + k * 6.2, top + .1, -W * .44], [-118 + k * 6.2, top + .1, W * .44], { seg: 3, caps: false, col: P.dark }); for (const s of [1, -1]) y.slab(64, .02, .5, 92, top, s * 6.2, P.dark);
+  for (const s of [1, -1]){ // galleries, 20 mm and 40 mm guns, nets
+    for (const [gx, gl] of [[92, 26], [54, 30], [12, 34], [-32, 30], [-74, 34], [-112, 20]]){ if (s > 0 && gx < 60 && gx > -40) continue; const z = s * (W / 2 + 1.0); y.prism(y.shift(y.rect(gl, 3.2, .3), gx, z), top - 2.5, .25, { bottom: true, bevel: .04 }); y.rail([[gx - gl / 2, s * (W / 2 + 2.5)], [gx + gl / 2, s * (W / 2 + 2.5)]], top - 2.25); for (let k = 0; k < gl / 2.6 - 1; k++) y.aa20(gx - gl / 2 + 1.8 + k * 2.6, top - 2.25, s * (W / 2 + 1.7), s > 0 ? -1.57 : 1.57); for (let k = 0; k < gl / 6; k++) y.bar(.10, [gx - gl / 2 + 2 + k * 6, top - 2.5, s * (W / 2 + 2)], [gx - gl / 2 + 2 + k * 6, top - 5.5, s * (zs + .2)], { seg: 4 }); }
+    for (const gx of [70, 34, -56, -96]) if (!(s > 0 && gx === 34)){ const z = s > 0 ? W / 2 + .6 : -(W / 2 + 2.7); y.drum(2.2, 2.9, 1.6, gx, top - 4.6, z, { cap: false }); y.aa40(gx, top - 3.0, z, s > 0 ? -1.57 : 1.57, 4); y.bar(.3, [gx, top - 4.4, z], [gx, top - 8, s * zs]); } for (let k = 0; k < 4; k++) y.raft(-100 + k * 3, main + 3, s * (zs + .3), 0, s); }
+  for (const gx of [62, 51, -62, -73]){ const z = -(W / 2 + 2.4); y.drum(2.4, 3.1, 2.2, gx, top - 6.4, z, { cap: false, under: true }); y.tub(3.1, .9, gx, top - 4.2, z); y.at(gx, top - 4.1, z, 1.2, () => { y.drum(1, 1.1, .8, 0, 0, 0); y.box(2, 1.5, 1.8, -.2, .8, 0); y.barrel(.7, 1.7, 0, 5.2, .19, .10, .12); }); }
+  y.aa40(122, h.top(122), 0, 0, 4); y.aa40(-128, main + .1, 6, Math.PI, 4); y.aa40(-128, main + .1, -6, Math.PI, 4); for (const s of [1, -1]) for (const [bx, k] of [[118, .6], [110, .8], [-124, .8]]) y.bitts(bx, h.top(bx, h.half(bx) * k), s * h.half(bx) * k, .26);
+  // island
+  const iz = W / 2 - .6, ix = 14, is = (l, w, x, r = 1.6) => y.shift(y.round(l, w, r, 5, 1), ix + x, iz); y.prism(is(38, 5.4, -2), top, 3.0, {}); y.prism(is(33, 5.0, -1), top + 3, 2.8, {}); y.deck(is(34, 6.8, -.6, 2.6), top + 5.8, {}); const b1 = is(15, 5.2, 7.5, 2.4); y.prism(b1, top + 5.8, 2.7, {}); y.deck(is(18, 8.4, 7.4, 3.6), top + 8.5, {}); const b2 = is(11.5, 5.0, 8, 2.4); y.prism(b2, top + 8.5, 2.7, {}); y.glassBand(b1, top + 7.2, .75, { from: -.9, lit: .35 }); y.glassBand(b2, top + 9.85, .8, { from: -.9, lit: .55 }); y.deck(is(13, 7.4, 7.6, 3.2), top + 11.2, {}); y.prism(is(6, 4.2, 6.5, 1.9), top + 11.2, 2.1, {});
+  for (let x = -20; x < 17; x += 2.4) for (const [yy, z] of [[1.5, 2.7], [4.4, 2.5]]) for (const s of [1, -1]) if (y.rand() < .55) y.port(ix - 2 + x, top + yy, iz + s * z, 0, s, .22); for (const x of [-14, -3, 9]) y.door(ix + x, top, iz - 2.7, 0, -1);
+  // the stack is one with the island, raked aft
+  const fx = ix - 9.5; y.prism(y.shift(y.round(12.6, 5.2, 2.5, 6), fx, iz), top + 5.8, 3.6, { over: y.shift(y.round(11, 5, 2.4, 6), fx - .5, iz) }); y.at(0, 0, iz, 0, () => funnel(y, fx - .5, top + 8, top + 18.2, 10.2, 5.0, .14)); y.funnels[y.funnels.length - 1][2] = iz;
+  const mx = ix + 3.2; y.at(0, 0, iz, 0, () => { y.bar(.55, [mx, top + 11, 0], [mx, 45, 0], { r1: .26 }); for (const s of [1, -1]) y.bar(.32, [mx - 4, top + 10, s * 1.8], [mx, 38, s * .2], { r1: .2 }); y.deck(y.shift(y.round(5.6, 5.8, 2.6, 6), mx - .4), 34, { brace: [mx, 0, 2] }); y.lattice(mx + 2.2, 34.4, 0, 5.4, 5.0, 8, 8); y.deck(y.shift(y.round(3.4, 3.4, 1.6, 6), mx), 40.4, { h: .9 }); y.drum(.8, .9, 1, mx, 40.6, 0); y.at(mx, 42.3, 0, .6, () => { for (let i = -3; i < 3; i++) y.quad('steel', [.4 * (i / 3) ** 2, 0, i * .7], [.4 * (i / 3) ** 2, 1.4, i * .7], [.4 * ((i + 1) / 3) ** 2, 1.4, (i + 1) * .7], [.4 * ((i + 1) / 3) ** 2, 0, (i + 1) * .7], P.dark); }); for (const [hh, w] of [[38, 5.4], [43.4, 3.4]]) y.bar(.11, [mx, hh, -w], [mx, hh, w], { r1: .05 }); y.bar(.04, [mx, 45, 0], [mx, 50, 0], { seg: 3 }); y.slab(.14, .14, .14, mx, 45, 0, [.9, .6, .3], 0, 'glow'); for (const s of [1, -1]){ y.wire([mx, 38, s * 5.2], [ix - 16, top + 6, s * 2.4], .3); y.wire([mx, 43.4, s * 3.2], [ix + 14, top + 11.4, s * 2]); } y.hoist([mx, 37.9, -4.4], [ix - 6, top + 9, -2.2], 4); });
+  y.at(0, 0, iz, 0, () => { director37(y, ix + 8.2, top + 13.3); director37(y, ix - 18.4, top + 5.8, 0, Math.PI); for (const [x, b] of [[18.5, 3.0], [-22.5, 3.0]]) y.aa40(ix + x, top + b - 1, 0, x > 0 ? 0 : Math.PI, 4); for (const s of [1, -1]) y.search(ix + 1.5, top + 8.5, s * 3, .6, s > 0 ? -1.3 : 1.3); });
+  for (const [x, l] of [[46, 0], [38.6, 2.7], [-20, 2.7], [-27.6, 0]]) five38(y, x, top, x > 0 ? 1 : -1, 2, { z: iz, lift: l });
+  // folding radio masts and a crane along the starboard edge; the air group ranged aft
+  for (const x of [92, 78, -52, -66]) y.truss([x, top - 2, W / 2 + 1.4], [x, top + 12, W / 2 + 2.5], .5, P.dark); for (let r = 0; r < 9; r++) for (let k = -1; k <= 1; k++){ const x = -119 + r * 10.4 + (k ? 0 : 4.6), z = k * 9.2 + (r % 2 ? 1.1 : -.9), sbd = z > 8 && x > -40; if (!sbd) y.at(x, top, z, y.rnd(-.10, .10), () => warbird(y, 12.6, { fold: r < 6 })); } y.at(34, top, -5.5, .05, () => warbird(y, 13, {})); y.at(52, top, 3.2, -.04, () => warbird(y, 13, {})); clutter(y, h, [[106, 124, 2, 6, 8], [-122, -118, 3, 9, 5]]); for (let k = 0; k < 5; k++) y.locker(y.rnd(-10, 40), top, iz - 4.2, 2.6, 1.3, 1.5);
+  return { h, deck: top };
+}
+
+/* ---------- submarine: I-400 class ---------- */
+function submarine(c, y){
+  const P = y.pal, dk = 3.1, h = hull(y, c, { mid: dk, bow: 2.3, sheerAt: .16, stern: -1.1, transom: .16, tuck: .03, run: .12, par: -.02, bowFull: 1.5, rake: 5.0, foot: 2, counter: 7, screws: [[-52, -3.4, 2.4, 1.6]], rudders: [[-55, 0, 5, 3]] });
+  // free-flooding holes, deck slats, hatches
+  for (const s of [1, -1]) for (let x = -47; x < 46; x += 1.85){ const yy = h.deck(x) - 1.05, q = h.side(x, yy); y.at(q.x, yy, q.z * s, Math.atan2(-q.nz * s, q.nx), () => { y.slab(.05, .42, 1.15, .02, 0, 0, [.006, .006, .007]); if (y.detail > 1) y.slab(.05, .26, .5, .02, -.75, 0, [.006, .006, .007]); }); } for (let x = -50; x < 50; x += 2.4) if (Math.abs(x + 3) > 17) y.slab(.05, .02, h.half(x) * 1.5, x, h.top(x), 0, [.012, .013, .014]); h.rails(-50, -20, x => x > -21); h.rails(20, 50);
+  // the hangar: a 31 m tube with its domed door facing the catapult
+  const hz = .55, r = 2.15, hy = dk + 1.75; y.bar(r, [-20, hy, hz], [11.5, hy, hz], { seg: 26, caps: false }); y.at(11.5, hy, hz, 0, () => { y.bar(r * 1.06, [-.3, 0, 0], [.25, 0, 0], { seg: 26 }); y.ball(r * .98, .2, 0, 0, { sx: .42 }); for (const s of [1, -1]) y.bar(.13, [.1, s * .8, -r], [.5, s * .8, -r * .2], { seg: 5 }); }); y.at(-20, hy, hz, 0, () => y.ball(r, 0, 0, 0, { sx: .8 })); for (let x = -18; x < 11; x += 3.2) y.bar(r * 1.035, [x, hy, hz], [x + .16, hy, hz], { seg: 26 }); y.prism(y.shift(y.round(34, 5.6, 2.4, 5), -4, hz), dk - .3, 1.8, {});
+  // casing over the hangar and the conning tower, offset to port, with the funnel-like snorkel and periscopes
+  const cz = hz - 1.5, base = hy + 1.5, tw = y.shift(y.round(15.5, 3.9, 1.9, 7, 1.2), -2.5, cz); y.prism(y.shift(y.round(22, 4.6, 2.1, 7, 1.4), -3.5, cz + .4), dk + 1.2, base - dk - .9, {}); y.prism(tw, base, 3.3, { over: y.shift(y.round(14.6, 3.6, 1.7, 7, 1.1), -2.8, cz) }); y.glassBand(tw, base + 2.0, .5, { from: .25, lit: .4 }); const br = y.shift(y.round(12.4, 4.6, 2.2, 7, 1.8), -2.2, cz), bt = base + 3.3; y.deck(br, bt, { rail: false }); for (let i = 0; i < br.length; i++){ const a = br[i], b = br[(i + 1) % br.length]; if (a[0] < -4 && b[0] < -4) continue; const n = [[a[0], bt, a[1]], [b[0], bt, b[1]], [b[0], bt + 1.15, b[1]], [a[0], bt + 1.15, a[1]]]; y.quad('steel', ...n, y.col); y.quad('steel', ...n.slice().reverse(), y.col); } y.rail(br.filter(p => p[0] < -3.4), bt, {});
+  for (const [x, t, q] of [[-.6, 7.2, .20], [-1.9, 6.4, .17], [-3.2, 5.2, .30]]){ y.bar(.36, [x, bt, cz], [x, bt + 2.6, cz]); y.bar(q, [x, bt + 2.6, cz], [x, bt + t, cz], { r1: q * .7, col: P.gun }); } y.at(-4.6, bt + 3.4, cz, .5, () => { y.bar(.16, [0, -3.4, 0], [0, 0, 0]); for (const s of [1, -1]) y.bar(.2, [-.1, 0, s * .55], [.8, 0, s * .55], { r1: .62, col: P.dark }); }); y.lattice(-5.6, bt + 1.2, cz, 2.2, 1.4, 5, 3); y.search(2.6, bt, cz + .9, .3, -.4); for (const s of [1, -1]) for (const e of [.9]) y.slab(.35, .16, .2, 3.3, bt + e, cz + s * .7, P.dark);
+  for (const [gx, gz] of [[-12, .9], [-16.5, .9], [6, .9]]){ y.deck(y.shift(y.round(3.6, 3.8, 1.7, 5), gx, hz + gz * .4), hy + r + .25, { h: .9 }); y.aa25(gx, hy + r + .25, hz + gz * .4, gx > 0 ? .4 : 2.7); y.drum(1.0, 1.2, .9, gx, hy + r * .8, hz + gz * .4, { cap: false }); }
+  // 14 cm gun, catapult ramp, folded crane, aircraft on the ramp
+  y.at(-31, h.top(-31), 0, Math.PI, () => { y.drum(1.3, 1.5, .9, 0, 0, 0); y.box(1.8, 1.2, 1.1, -.2, .9, 0); y.barrel(.4, 1.75, 0, 5.6, .20, .11, .10); for (const s of [1, -1]) y.drum(.35, .35, .5, -.7, .8, s * .9, { seg: 7 }); }); for (const s of [1, -1]) y.bar(.11, [13, h.top(13) + .35, hz + s * .55], [44, h.top(44) + .45, hz * .4 + s * .55], { seg: 4, col: P.dark }); for (let x = 14; x < 44; x += 1.5) y.slab(.14, .12, 1.4, x, h.top(x) + .22, hz * (1 - (x - 14) / 60), P.dark); y.at(21.5, h.top(21) + .55, hz * .9, 0, () => { y.slab(3.4, .35, 1.2, 0, 0, 0, P.dark); y.at(0, .35, 0, 0, () => warbird(y, 12.2, { floats: false, col: [.075, .105, .080], star: false, fold: true })); }); y.truss([14, h.top(14) + .5, -2.6], [25, h.top(25) + .55, -2.5], .3, P.side);
+  for (const s of [1, -1]){ y.box(4.6, .28, 4.2, 47, .75, s * 3.1, { c: .1 }); y.box(5, .3, 4.6, -53.5, -1.6, s * 3.0, { c: .1, col: P.red }); y.bitts(38, h.top(38), s * 1.5, .13); y.bitts(-41, h.top(-41), s * 1.6, .13); } y.bar(.045, [57.5, h.deck(57) + .5, 0], [2.4, bt + 4.4, cz], { seg: 3 }); y.bar(.045, [-4.6, bt + 4.4, cz], [-55, h.deck(-55) + .6, 0], { seg: 3 }); y.slab(.3, 1.5, .1, 56.6, h.deck(56) - .2, 0, P.dark); for (const x of [30, -25, -38]) y.drum(.45, .5, .35, x, h.top(x), 0, { col: P.dark }); y.bar(.05, [-57, h.deck(-57), 0], [-58, h.deck(-57) + 2.6, 0]);
+  return { h, deck: dk + 2 };
+}
+
+/* ---------- surfaces ---------- */
+const V = new URL('./assets/', import.meta.url).href, texes = {}; let loads = [];
+const HAVE = typeof document !== 'undefined' && !!document.createElement;
+function tex(file, srgb){ if (!HAVE) return null; if (texes[file]) return texes[file]; let ok; loads.push(new Promise(r => ok = r)); const t = new THREE.TextureLoader().load(V + file, () => ok(), undefined, () => ok()); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return texes[file] = t; }
+/* what every painted surface adds to the standard material: baked shading, paint tone, wet and salted steel near the water,
+   scorched plating round each hit, and the torn edge where a hull has parted */
+function dress(mat, kind, shared){
+  mat.onBeforeCompile = s => {
+    Object.assign(s.uniforms, shared);
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
+      attribute vec4 tone, fx; varying vec3 vTone, vHull; varying vec2 vFx;`).replace('#include <begin_vertex>', `#include <begin_vertex>
+      vTone = tone.rgb * tone.rgb; vFx = fx.xy; vHull = position;`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      uniform vec4 hits[6]; uniform vec4 rip; varying vec3 vTone, vHull; varying vec2 vFx; float wetness, charred, heat;
+      float hh(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float vn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(hh(i), hh(i + vec3(1,0,0)), f.x), mix(hh(i + vec3(0,1,0)), hh(i + vec3(1,1,0)), f.x), f.y), mix(mix(hh(i + vec3(0,0,1)), hh(i + vec3(1,0,1)), f.x), mix(hh(i + vec3(0,1,1)), hh(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
+    .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      charred = 0.0; heat = 0.0; if (rip.w > 0.5){ float e = (vHull.x - rip.x) * rip.y + (vn(vHull * 1.7) - 0.5) * 1.5 + (vn(vHull * 6.0) - 0.5) * 0.45; if (e < 0.0) discard; charred = exp(-e * 0.42) * (0.6 + 0.4 * vn(vHull * 2.0)); heat = exp(-e * 2.6) * rip.z; }`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      ${kind === 'steel' ? '#ifdef USE_MAP\n vec3 grit = texture2D(map, vMapUv * vec2(0.37, 0.41) + 0.23).rgb; diffuseColor.rgb *= pow(diffuseColor.rgb / 0.70, vec3(0.85)) * mix(vec3(1.0), grit / 0.70, 0.65);\n #endif' : ''}
+      diffuseColor.rgb *= vTone * ${kind === 'glow' ? '1.0' : '(0.86 + 0.28 * vn(vHull * vec3(0.9, 0.5, 0.9)))'};
+      for (int i = 0; i < 6; i++) if (hits[i].w > 0.0){ float d = length((vHull - hits[i].xyz) * vec3(1.0, 1.0, 0.8)) / hits[i].w + (vn(vHull * 1.6) - 0.5) * 0.55; charred = max(charred, smoothstep(1.0, 0.25, d)); }
+      float low = vHull.y; wetness = smoothstep(0.62, 0.10, low + (vn(vec3(vHull.x * 1.3, 0.0, vHull.z)) - 0.5) * 0.34) * step(-3.0, low) * ${kind === 'steel' ? '1.0' : '0.0'};
+      float salt = smoothstep(0.25, 0.55, low) * smoothstep(1.5, 0.6, low) * smoothstep(0.45, 0.85, vn(vec3(vHull.x * 5.0, low * 0.9, vHull.z * 5.0))) * ${kind === 'steel' ? '0.20' : '0.0'};
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.40, 0.42, 0.42), salt); diffuseColor.rgb *= 1.0 - 0.42 * wetness; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.011, 0.010), charred * 0.93);`)
+    .replace('#include <roughnessmap_fragment>', `float roughnessFactor = roughness;
+      #ifdef USE_MAP
+        ${kind === 'steel' ? 'vec3 st = texture2D(map, vMapUv).rgb; float rust = clamp((st.r - st.b) * 2.6, 0.0, 1.0); roughnessFactor = mix(roughnessFactor + (0.62 - st.g) * 0.30, 0.92, rust);' : ''}
+      #endif
+      roughnessFactor = clamp(mix(roughnessFactor, 0.16, wetness), 0.05, 1.0); roughnessFactor = mix(roughnessFactor, 0.95, charred);`)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      totalEmissiveRadiance += vec3(3.2, 0.62, 0.10) * heat * heat * (0.5 + 0.5 * vn(vHull * 3.0 + rip.z * 5.0));`)
+    .replace('#include <aomap_fragment>', `{ float ao = vFx.x; reflectedLight.indirectDiffuse *= ao; reflectedLight.indirectSpecular *= ao * ao; reflectedLight.directDiffuse *= 0.55 + 0.45 * ao; reflectedLight.directSpecular *= 0.35 + 0.65 * ao; }`);
+  };
+  mat.customProgramCacheKey = () => 'ship-' + kind; return mat;
+}
+function surfaces(shared){
+  const std = o => new THREE.MeshStandardMaterial(o), n = (x, y = x) => new THREE.Vector2(x, y);
+  return {
+    steel: dress(std({ map: tex('steel-c.webp', false), normalMap: tex('steel-n.webp'), normalScale: n(1.15), roughness: .56, metalness: .08 }), 'steel', shared),
+    teak: dress(std({ map: tex('teak-c.webp', false), normalMap: tex('teak-n.webp'), normalScale: n(.9), roughness: .74, metalness: 0, color: new THREE.Color().setRGB(.62, .60, .58) }), 'wood', shared),
+    flight: dress(std({ map: tex('flight-c.webp', false), normalMap: tex('flight-n.webp'), normalScale: n(.9), roughness: .70, metalness: 0, color: new THREE.Color().setRGB(.80, .82, .86) }), 'wood', shared),
+    glass: dress(std({ color: 0x06080a, roughness: .06, metalness: .0, envMapIntensity: 1.6 }), 'glass', shared),
+    glow: dress(new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveIntensity: 1, roughness: 1 }), 'glow', shared),
+    disc: new THREE.MeshBasicMaterial({ color: 0x15181c, transparent: true, opacity: .22, depthWrite: false }),
+  };
+}
+const glowFix = m => { const f = m.onBeforeCompile; m.onBeforeCompile = s => { f(s); s.fragmentShader = s.fragmentShader.replace('totalEmissiveRadiance +=', 'totalEmissiveRadiance = vTone * 1.55 * (1.0 - charred); totalEmissiveRadiance +='); }; return m; };
+
+/* ---------- finished models ---------- */
+const BUILD = { carrier, dreadnought: battleship, cruiser, submarine, destroyer }, cache = {}; let DETAIL = 2, SHADE = null;
+export const setDetail = d => { DETAIL = d > 1 ? 2 : 1; };
+export const zeroHits = () => ({ hits: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, rip: { value: new THREE.Vector4(0, 1, 0, 0) } });
+export function makeYard(id, detail){ const y = new Yard(PAINT[id], detail, 1000 + Object.keys(BUILD).indexOf(id)); const r = BUILD[id](CLASSES[id], y); y.info = r; return y; }
+/* baked shading, one byte per vertex; optional */
+export function loadShading(url){ return fetch(url).then(r => r.ok ? r.arrayBuffer() : null).then(b => { if (!b) return; const v = new DataView(b); let o = 4; SHADE = {}; for (let k = 0, n = v.getUint32(0, true); k < n; k++){ const id = Object.keys(BUILD)[v.getUint32(o, true)], len = v.getUint32(o + 4, true); o += 8; SHADE[id] = new Uint8Array(b, o, len); o += len + (4 - len % 4) % 4; } }).catch(() => {}); }
+export const surfacesReady = () => Promise.all(loads);
+export function preload(){ surfaces(zeroHits()); }
 export function shipModel(id){
-  const c = CLASSES[id];
-  if (id === 'carrier') return carrier(c);
-  if (id === 'submarine') return submarine(c);
-  if (id === 'dreadnought') return gunShip(c, { // Nagato: four twin 41 cm turrets, pagoda foremast about 40 m above the water, one stack
-    free: 6.6, sheerBow: 2.6, sheerStern: .4, transom: .5, par: .06, bowPow: 1.55, flare: .6, rake: 7, paint: [.36, .42, .50], deck: 'deck',
-    turret: 10.6, barrels: 2, turrets: [{ x: .295 }, { x: .21, lift: 3.4 }, { x: -.2, lift: 3.4 }, { x: -.29 }],
-    deck1: { x: -.005, l: .36, w: .74, h: 2.8 }, deck2: { x: .005, l: .24, w: .52, h: 2.6 },
-    bridge: { x: .095, w: 11.5, tiers: 7, taper: .075, top: 37.5, finder: 10, radar: 6.4, aaTiers: [1, 3] }, foremast: 46, yard: 6,
-    funnels: [{ x: -.005, top: 24, w: 7, l: 10.5, rake: .1 }], boats: [-.06, -.1],
-    aft: { x: -.105, l: 7, h: 6.5, w: 7.5 }, mainmast: { x: -.075, top: 40 },
-    secondaries: [{ x: .03, z: .4, yaw: .5, up: true }, { x: -.065, z: .4, yaw: 2.6, up: true }], casemates: [.15, .12, .09, -.03, -.06, -.09, -.12],
-    aaUp: [.05, -.03, -.1], aaDeck: [.24, .36, -.25, -.4], crane: -.375 });
-  if (id === 'cruiser') return gunShip(c, { // Atlanta: three superfiring twin 5-inch mounts at each end, two raked stacks
-    free: 4.6, sheerBow: 3.6, sheerStern: .3, transom: .42, par: .04, bowPow: 1.5, flare: .7, rake: 6, paint: [.34, .40, .48], deck: 'flight',
-    turret: 5, barrels: 2, turrets: [{ x: .345 }, { x: .295, lift: 2.4 }, { x: .245, lift: 4.8 }, { x: -.225, lift: 4.8 }, { x: -.275, lift: 2.4 }, { x: -.325 }],
-    deck1: { x: .005, l: .42, w: .72, h: 2.4 }, deck2: { x: .04, l: .26, w: .5, h: 2.4 },
-    bridge: { x: .165, w: 7, tiers: 3, taper: .1, top: 17, finder: 5.5, radar: 4, aaTiers: [] }, foremast: 31, yard: 4,
-    funnels: [{ x: .075, top: 17.5, w: 4, l: 6, rake: .14 }, { x: -.02, top: 17, w: 4, l: 6, rake: .14 }], boats: [-.09],
-    aft: { x: -.16, l: 6, h: 4, w: 5 }, mainmast: { x: -.115, top: 27 },
-    secondaries: [{ x: -.105, z: .34, yaw: 1.57, up: false, size: 5 }],
-    aaUp: [.11, -.06], aaDeck: [.2, -.19, -.4], tubes: [.02], tubeCount: 4 });
-  return gunShip(c, { // Fletcher: five single 5-inch mounts, two stacks, two banks of torpedo tubes, flush deck
-    free: 3.3, sheerBow: 3.4, sheerStern: 0, transom: .4, par: .02, bowPow: 1.45, flare: .7, rake: 5, paint: [.33, .38, .46], deck: 'flight',
-    turret: 3.8, barrels: 1, turrets: [{ x: .34 }, { x: .265, lift: 2.4 }, { x: -.17, lift: 2.4 }, { x: -.285, lift: 2.4 }, { x: -.375 }],
-    deck1: { x: .02, l: .44, w: .62, h: 2.4 }, deck2: { x: .125, l: .14, w: .5, h: 2.3 },
-    bridge: { x: .18, w: 6, tiers: 2, taper: .1, top: 14, finder: 4.5, radar: 3.2, aaTiers: [] }, foremast: 27, yard: 3.4,
-    funnels: [{ x: .075, top: 13.6, w: 3, l: 4.6, rake: .1 }, { x: -.04, top: 13.3, w: 3, l: 4.6, rake: .1 }], boats: [.01],
-    aft: { x: -.225, l: 5, h: 2.4, w: 4.4 }, mainmast: { x: -.12, top: 15 },
-    aaUp: [.14], aaDeck: [.21, -.1, -.33], tubes: [.02, -.095], tubeCount: 5 });
+  const shared = zeroHits(), mats = surfaces(shared); glowFix(mats.glow);
+  if (!cache[id]){ const y = makeYard(id, DETAIL); cache[id] = { group: y.build(mats, SHADE && SHADE[id]), funnels: y.funnels.map(f => f.map(v => v / METRES_PER_UNIT)), deck: y.info.deck / METRES_PER_UNIT }; cache[id].group.userData.made = y; }
+  const src = cache[id], g = new THREE.Group(); for (const m of src.group.children){ const k = new THREE.Mesh(m.geometry, mats[m.userData.mat]); k.castShadow = m.castShadow; k.receiveShadow = m.receiveShadow; k.userData.mat = m.userData.mat; g.add(k); }
+  g.userData = { mounts: MOUNTS[id].map(m => m.map(v => v / METRES_PER_UNIT)), funnels: src.funnels, L: DIMS[id][0], B: DIMS[id][1], deck: src.deck, shared, mats, verts: src.group.userData.verts }; return g;
 }
-export function planeModel(){ const b = new Builder(); aircraft(b, 0, 0, 0, 3.4, 0); return b.build(); }
+const MOUNTS = { carrier: [[46, 19], [38, 22], [-20, 22], [-27, 19]], dreadnought: [[66, 12], [50, 16], [-48, 15], [-64, 11]], cruiser: [[53, 9], [45, 12], [38, 14.5], [-44, 13], [-52, 10], [-60, 8]], submarine: [[-31, 6]], destroyer: [[38.6, 8], [30.6, 10], [-26, 9], [-39, 9], [-47, 6]] };
+/* the same materials again for one half of a broken ship */
+export function halfMaterials(model, sign, cut){ const s = { hits: model.userData.shared.hits, rip: { value: new THREE.Vector4(cut, sign, 1, 1) } }, m = surfaces(s); glowFix(m.glow); for (const k in m) m[k].side = THREE.DoubleSide; return { mats: m, rip: s.rip.value }; }
+/* decks and bulkheads inside the hull, seen only once she has broken */
+const inner = {}; export function insides(id){ if (!inner[id]){ const c = CLASSES[id], y = new Yard(PAINT[id], 1, 3), top = { carrier: 7.6, dreadnought: 7, cruiser: 4.9, submarine: 2.8, destroyer: 3.6 }[id], C = [.10, .09, .085]; for (let k = 0; k < 4; k++){ const yy = -c.D * .8 + (top + c.D * .8) * k / 3.4; y.slab(c.L * .54, .12, c.B * (k === 0 ? .52 : .74), 0, yy, 0, C); } for (let x = -c.L * .27; x <= c.L * .27; x += 7.5) y.slab(.12, (top + c.D * .7), c.B * .72, x, -c.D * .78, 0, C); for (let i = 0; i < 60; i++) y.bar(.12, [y.rnd(-c.L * .3, c.L * .3), y.rnd(-c.D * .6, top), y.rnd(-c.B * .3, c.B * .3)], [y.rnd(-c.L * .3, c.L * .3), y.rnd(-c.D * .6, top), y.rnd(-c.B * .3, c.B * .3)], { seg: 4, col: C }); inner[id] = y.build({ steel: null }).children[0].geometry; } return inner[id]; }
+let flying = null, flyMats = null;
+export function planeModel(){ if (!flying){ flyMats = surfaces(zeroHits()); const y = new Yard({ ...PAINT.carrier }, 2, 5); warbird(y, 14.4, { air: true, fine: true, bomb: true, col: [.10, .135, .19], low: [.36, .39, .41] }); flying = y.build(flyMats); } const g = new THREE.Group(); for (const m of flying.children){ const k = new THREE.Mesh(m.geometry, flyMats[m.userData.mat]); k.castShadow = m.userData.mat !== 'disc'; g.add(k); } return g; }
