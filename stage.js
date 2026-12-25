@@ -70,16 +70,19 @@ const blast = new THREE.PointLight(0xffffff, 0, 150, 2), blaze = new THREE.Point
 function blink(p, power, life, r = 1, g = .62, b = .30){ if (power < blast.intensity * .6) return; blast.position.copy(p); blast.color.setRGB(r, g, b); blastP = power; blastT = blast.life = life; }
 
 /* ---------- things that float on the swell: grid lines and square highlights ---------- */
-const seaMat = (color, opacity) => new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, uniforms: { ...seaUniforms, color: { value: new THREE.Color(color) }, opacity: { value: opacity } },
-  vertexShader: `${SEA_GLSL}
-    void main(){vec4 wp=modelMatrix*vec4(position,1.);wp.xyz+=seaMove(wp.xz,0.5);gl_Position=projectionMatrix*viewMatrix*wp;}`,
-  fragmentShader: 'uniform vec3 color;uniform float opacity;void main(){gl_FragColor=vec4(color,opacity);}',
+const seaMat = (color, line, fill = line) => new THREE.ShaderMaterial({ // fill inside, line along the edge
+  // painted straight onto the water before the ships are drawn: no wave can cut through a line, and a ship always stands on top of it
+  blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, depthWrite: false, depthTest: false,
+  uniforms: { ...seaUniforms, color: { value: new THREE.Color(color) }, ink: { value: new THREE.Vector2(fill, line) } },
+  vertexShader: `${SEA_GLSL} varying vec2 vUv;
+    void main(){vUv=uv;vec4 wp=modelMatrix*vec4(position,1.);wp.xyz+=seaMove(wp.xz,0.5);gl_Position=projectionMatrix*viewMatrix*wp;}`,
+  fragmentShader: `uniform vec3 color;uniform vec2 ink;varying vec2 vUv;
+    void main(){vec2 d=abs(vUv-.5)*2.;float e=max(d.x,d.y),w=fwidth(e);gl_FragColor=vec4(color,mix(ink.x,ink.y,smoothstep(.94-w,.94+w,e)));}`,
 });
 const gridGroup = new THREE.Group(); gridGroup.visible = false; scene.add(gridGroup);
-export const showGrid = on => { gridGroup.visible = on; };
+export const showGrid = on => { gridGroup.visible = on; sea.renderOrder = on ? -2 : 0; };
 {
-  const pts = [], SUB = 24;
+  const pts = [], SUB = 80;
   for (let k = 0; k <= N; k++){
     const a = (k - 5) * CELL;
     for (let j = 0; j < SUB; j++){
@@ -88,13 +91,13 @@ export const showGrid = on => { gridGroup.visible = on; };
     }
   }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  const lines = new THREE.LineSegments(geo, seaMat(0xdff4ff, .5)); lines.position.y = .16; lines.frustumCulled = false; lines.layers.set(1); gridGroup.add(lines);
+  const lines = new THREE.LineSegments(geo, seaMat(0xdff4ff, .34)); lines.renderOrder = -1; lines.frustumCulled = false; lines.layers.set(1); gridGroup.add(lines);
   const label = text => {
-    const c = document.createElement('canvas'); c.width = c.height = 64;
-    const g = c.getContext('2d'); g.font = '600 40px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = 'rgba(255,255,255,.95)'; g.fillText(text, 32, 34);
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, fog: false, opacity: .85 }));
-    s.scale.set(5.5, 5.5, 1); s.layers.set(1); return s;
+    const c = document.createElement('canvas'), g = c.getContext('2d'), map = new THREE.CanvasTexture(c); c.width = c.height = 96;
+    const write = () => { g.clearRect(0, 0, 96, 96); g.font = '600 58px "National Park",system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = 'rgba(3,14,24,.9)'; g.shadowBlur = 12; g.fillStyle = '#fff'; g.fillText(text, 48, 51); g.fillText(text, 48, 51); map.needsUpdate = true; };
+    write(); if (document.fonts && document.fonts.load) document.fonts.load('600 58px "National Park"').then(write, () => {});
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, fog: false, opacity: .8 }));
+    s.scale.set(5.8, 5.8, 1); s.layers.set(1); return s;
   };
   for (let k = 0; k < N; k++){
     const a = label('ABCDEFGHIJ'[k]); a.position.set((k - 4.5) * CELL, 2.4, PZ + 57); gridGroup.add(a);
@@ -102,11 +105,11 @@ export const showGrid = on => { gridGroup.visible = on; };
   }
 }
 const quadGeo = new THREE.PlaneGeometry(CELL - .8, CELL - .8, 16, 16).rotateX(-Math.PI / 2);
-const HL = { ok: seaMat(0x38d6c4, .55), bad: seaMat(0xff4d6a, .55), cur: seaMat(0xffffff, .22) };
-const hl = Array.from({ length: 10 }, () => { const m = new THREE.Mesh(quadGeo, HL.ok); m.visible = false; m.renderOrder = 2; m.frustumCulled = false; m.layers.set(1); scene.add(m); return m; });
+const HL = { ok: seaMat(0x38d6c4, .8, .42), bad: seaMat(0xff4d6a, .8, .42), cur: seaMat(0xffffff, .5, .06), hull: seaMat(0xbfe0ea, .30, .045) };
+const hl = Array.from({ length: 28 }, () => { const m = new THREE.Mesh(quadGeo, HL.ok); m.visible = false; m.renderOrder = -1; m.frustumCulled = false; m.layers.set(1); scene.add(m); return m; });
 export function setHighlight(groups){
   let k = 0;
-  for (const [cells, kind] of groups || []) for (const c of cells || []) if (k < hl.length){ const m = hl[k++]; m.visible = true; m.material = HL[kind]; m.position.copy(cellPos('player', c, .14)); }
+  for (const [cells, kind] of groups || []) for (const c of cells || []) if (k < hl.length){ const m = hl[k++]; m.visible = true; m.material = HL[kind]; m.position.copy(cellPos('player', c, 0)); }
   for (; k < hl.length; k++) hl[k].visible = false;
 }
 const dyn = new THREE.Group(); scene.add(dyn);
@@ -305,7 +308,7 @@ export function clearStage(){ // strike the set
 /* ---------- camera ---------- */
 const VIEWS = {
   intro:  { p: [34, 1.5, 62], t: [2, 8.5, -6], fit: .9 },   // title: low off the bow, looking up at the fleet
-  fleet:  { p: [0, 104, 150], t: [0, 0, 6], fit: 1.1 },     // placing and moving ships: over your own waters
+  fleet:  {},                                               // placing and moving ships: over your own waters (worked out below)
   battle: { p: [22, 4.6, 82], t: [-10, 4.6, -120], fit: 1.05 },   // in play: camera dead level, horizon at mid-frame
 };
 const cam = { p: new THREE.Vector3(), t: new THREE.Vector3(), p0: new THREE.Vector3(), t0: new THREE.Vector3(), p1: new THREE.Vector3(), t1: new THREE.Vector3(), u: 1, dur: 1, view: 'intro', shake: 0 };
@@ -321,6 +324,15 @@ function viewPose(name){
   if (name === 'intro'){ // title screen: down at the waterline off the flagship's bow
     const k = Math.max(1, .82 / aspect()), t = new THREE.Vector3(-4.6, 5.4, -12), p = new THREE.Vector3(12.2, 1.35, 13.5);
     return [new THREE.Vector3(t.x + (p.x - t.x) * k, p.y + (k - 1) * 1.6, t.z + (p.z - t.z) * k), t];
+  }
+  if (name === 'fleet'){ // the whole grid with its letters, as large as the free part of the window allows; steeper where that part is narrow
+    const { degToRad, smoothstep } = THREE.MathUtils, el = degToRad(34 + 20 * (1 - smoothstep(aspect(), .8, 1.4))), sin = Math.sin(el), cos = Math.cos(el), h = Math.tan(degToRad(23)) * .95, w = h * aspect(), t = new THREE.Vector3(0, 0, PZ); let d = 170;
+    for (let i = 0; i < 16; i++){
+      let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+      for (const x of [-61, 53]) for (const z of [-54, 61]){ const dz = PZ + z - t.z, far = d - dz * cos, X = (x - t.x) / far, Y = -dz * sin / far; x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); }
+      t.x += (x0 + x1) / 2 * d; t.z -= (y0 + y1) / 2 * d / sin; d *= Math.max((x1 - x0) / (2 * w), (y1 - y0) / (2 * h));
+    }
+    return [new THREE.Vector3(t.x, d * sin, t.z + d * cos), t];
   }
   const v = VIEWS[name], k = Math.min(name === 'battle' ? 1.55 : 9, Math.max(1, v.fit / aspect())), t = new THREE.Vector3(...v.t);
   return [new THREE.Vector3(...v.p).sub(t).multiplyScalar(k).add(t), t];
@@ -539,7 +551,7 @@ function frame(){
   scene.fog.color.copy(sky.fogToward(camera.getWorldDirection(_f))); fx.light.fogCol.value.copy(scene.fog.color); fx.light.flash.value.copy(sky.flash).multiplyScalar(6);
   if (finish){ renderer.getDrawingBufferSize(finish.uniforms.px.value); finish.uniforms.px.value.set(1 / finish.uniforms.px.value.x, 1 / finish.uniforms.px.value.y); finish.uniforms.seed.value = (frames % 97) * .13;
     // the eye adapts: looking away from the sunset, the picture opens up
-    const away = 1 - THREE.MathUtils.smoothstep(camera.getWorldDirection(_f).dot(sunDir), -.35, .62), g = finish.uniforms.gain; g.value += (.98 + .40 * away - g.value) * (frames < 3 ? 1 : Math.min(1, dt * 1.4)); }
+    const away = 1 - THREE.MathUtils.smoothstep(camera.getWorldDirection(_f).dot(sunDir), -.35, .62), g = finish.uniforms.gain; g.value += (.98 + .40 * away + (cam.view === 'fleet' ? .55 : 0) - g.value) * (frames < 3 ? 1 : Math.min(1, dt * 1.4)); }
   if (rays && rays.enabled){ // where the sun sits on screen, and whether it is in front of the camera at all
     _f.copy(camera.position).addScaledVector(sunDir, 10000).project(camera);
     const ahead = _r.set(0, 0, -1).applyQuaternion(camera.quaternion).dot(sunDir);
@@ -566,29 +578,27 @@ function underWay(){
   return list;
 }
 let lean = false; // last resort: no bloom, no light shafts, reflections and shadows refreshed less often
-/* Keeping up. Where the graphics chip reports how long it worked, that is the measure: frames can also be late because the
-   browser holds them back (battery saver, a background window), and then drawing fewer pixels gains nothing and only
-   blurs the picture. Elsewhere, a cut that does not make frames come faster is taken back. */
+/* Keeping up. A frame can be late for two reasons: the graphics chip needs longer, or the browser holds frames back
+   (battery saver, a background window). Only in the first case does drawing fewer pixels help; in the second it just blurs
+   the picture. Where the chip reports how long it worked, late frames count against it only if it was busy nearly all that
+   time. Chips slow their own clock when they have time to spare, so the raw figure alone would mislead. And everywhere, a
+   cut that does not make frames come faster is taken back. */
 const gl = renderer.getContext(), timer = gl.getExtension('EXT_disjoint_timer_query_webgl2'), queries = []; let asking = null;
-const lag = { t: 0, n: 0, work: [], good: 0, bar: 30, tried: null };
-const setScale = k => { scalePR = Math.max(.5, Math.min(1, k)); renderer.setPixelRatio(basePR * scalePR); resize(); };
+const lag = { t: 0, n: 0, skip: 0, work: [], good: 0, wait: 8, rose: 0, bar: 21.5, tried: null }; // late means under about 47 frames a second
+const setScale = k => { lag.skip = 6; scalePR = Math.max(.5, Math.min(1, k)); renderer.setPixelRatio(basePR * scalePR); resize(); };
 const goLean = () => { lean = true; sea.every = 3; if (bloom) bloom.enabled = false; if (rays){ rays.enabled = false; rays.uniforms.strength.value = 0; } };
 function askTime(){ if (timer && !NORENDER && queries.length < 6){ asking = gl.createQuery(); gl.beginQuery(timer.TIME_ELAPSED_EXT, asking); } }
 function endTime(){ if (asking){ gl.endQuery(timer.TIME_ELAPSED_EXT); queries.push(asking); asking = null; } }
 function pace(dt){
   while (queries.length && gl.getQueryParameter(queries[0], gl.QUERY_RESULT_AVAILABLE)){ const q = queries.shift(); if (!gl.getParameter(timer.GPU_DISJOINT_EXT)) lag.work.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6); gl.deleteQuery(q); }
-  if (document.hidden || stage.photo || NORENDER || window.__bsRate || frames < 40){ lag.t = lag.n = 0; lag.work.length = 0; return; }
+  if (document.hidden || stage.photo || NORENDER || window.__bsRate || frames < 40 || lag.skip > 0){ lag.skip--; lag.t = lag.n = 0; lag.work.length = 0; return; } // the frames right after a change of size are slow on their own account
   lag.t += dt; if (++lag.n < 45) return; const ms = lag.t / lag.n * 1000; lag.t = lag.n = 0;
-  if (timer && lag.work.length > 12){ // aim for the chip to be done in about 20 ms
-    const g = lag.work.sort((a, b) => a - b)[lag.work.length >> 1]; lag.work.length = 0; lag.g = g;
-    if (g > 25 && scalePR > .5) setScale(scalePR * Math.max(.6, Math.min(.92, Math.sqrt(19 / g)))); else if (g > 38 && !lean) goLean();
-    else if (g < 13 && scalePR < 1 && ++lag.good > 3){ lag.good = 0; setScale(scalePR * Math.min(1.2, Math.sqrt(18 / g))); }
-    return;
-  }
-  if (lag.tried){ const w = lag.tried; lag.tried = null; if (ms > w.ms * .93){ lag.bar = Math.max(lag.bar, ms * 1.15); return setScale(w.from); } }
-  if (ms > lag.bar && scalePR > .5){ lag.tried = { ms, from: scalePR }; lag.good = 0; setScale(scalePR * (ms > 48 ? .72 : .85)); }
-  else if (ms > Math.max(40, lag.bar) && !lean) goLean();
-  else if (ms < 17.5 && scalePR < 1 && ++lag.good > 14){ lag.good = 0; setScale(scalePR * 1.12); }
+  let busy = 1; if (timer && lag.work.length > 12){ const w = lag.work.sort((a, b) => a - b); lag.g = w[w.length >> 1]; busy = lag.g / ms; } lag.work.length = 0; lag.ms = ms; lag.busy = busy;
+  if (lag.tried){ const w = lag.tried; lag.tried = null; if (ms > w.ms * .94){ lag.bar = Math.max(lag.bar, ms * 1.12); return setScale(w.from); } }
+  const late = ms > lag.bar && busy > .7;
+  if (late && scalePR > .55){ if (lag.rose){ lag.rose = 0; lag.wait *= 3; } lag.tried = { ms, from: scalePR }; lag.good = 0; setScale(scalePR * THREE.MathUtils.clamp(Math.sqrt(19 / ms), .7, .92)); } // it could not hold what it was just given back: wait longer next time
+  else if (late && ms > 34 && !lean) goLean();
+  else { if (lag.rose) lag.rose--; if (scalePR < 1 && (ms < 17.8 || busy < .6) && ++lag.good > lag.wait){ lag.good = 0; lag.rose = 4; setScale(scalePR * 1.12); } }
 }
 
 /* ---------- photo mode ---------- */
@@ -632,4 +642,4 @@ export async function openStage(onReady, onProgress = () => {}){
   scene.environment = sky.environment; for (let k = 0; k < 24; k++) sea.simulate(k * .25 - 6, .1); // let some foam gather before the curtain rises
   await new Promise(ok => requestAnimationFrame(() => { clock.getDelta(); frame(); ok(); }));
 }
-export const debug = { sea, sky, wakes, look, lag, get area(){ return area; }, eye(a){ cam.view = null; glide(new THREE.Vector3(a[0], a[1], a[2]), new THREE.Vector3(a[3], a[4], a[5]), 0, true); }, get cam(){ return cam; } };
+export const debug = { sea, sky, wakes, look, lag, renderer, composer, rays, bloom, finish, sunLight, setScale, goLean, get area(){ return area; }, eye(a){ cam.view = null; glide(new THREE.Vector3(a[0], a[1], a[2]), new THREE.Vector3(a[3], a[4], a[5]), 0, true); }, get cam(){ return cam; } };

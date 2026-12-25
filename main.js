@@ -143,10 +143,11 @@ function render(){
   const many = room && G.foes.length > 1 && fight, tabs = $('foes'); tabs.style.display = many ? 'flex' : 'none';
   if (many){ while (tabs.children.length < G.foes.length) make('button', '', tabs); while (tabs.children.length > G.foes.length) tabs.lastChild.remove(); G.foes.forEach((f, k) => { const b = tabs.children[k]; b.textContent = f.name + (f.out ? ' (gone)' : f.ally ? ' (ally)' : ''); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', k === G.tgt); b.onclick = () => { G.tgt = k; G.aim = []; render(); }; }); }
   $('radarPanel').setAttribute('aria-label', many || room ? `Radar: ${foe().name}` : 'Radar');
-  news(); drawRoom(); syncStage(); compose();
+  news(); drawRoom(); compose(); syncStage();
 }
 
 /* ---------- the 3D fleet follows the board ---------- */
+const overhead = () => G.phase === 'place' || (myTurnNow() && !!(G.plan || (G.grab && G.grab.moved) || (single.matches && show === 'chart' && sheet))); // looking down on your own waters
 function syncStage(){
   const g = G.grab, held = G.phase === 'place' && g && g.moved ? g : null;
   for (const s of G.me.ships){
@@ -155,8 +156,8 @@ function syncStage(){
     if (!o.halves) S.syncDamage(o, { ...s, sunk: false }, s.holes.filter(k => !hid || !hid.has(s.cells[k])));
   }
   const p = g && g.moved ? { id: g.s.id, cells: g.cells, ok: g.ok } : G.plan;
-  S.setHighlight(p ? [[p.cells, p.ok ? 'ok' : 'bad'], G.phase === 'battle' && [shipById(G.me, p.id).cells, 'cur']].filter(Boolean) : null);
-  const v = G.phase === 'place' || (myTurnNow() && (G.plan || (g && g.moved) || (single.matches && show === 'chart' && sheet))) ? 'fleet' : 'battle', at = S.viewName(); S.showGrid(v === 'fleet');
+  const v = overhead() ? 'fleet' : 'battle', at = S.viewName(); S.showGrid(v === 'fleet');
+  S.setHighlight([p && [p.cells, p.ok ? 'ok' : 'bad'], p && G.phase === 'battle' && [shipById(G.me, p.id).cells, 'cur'], v === 'fleet' && [afloat(G.me).filter(s => !p || s.id !== p.id).flatMap(s => s.cells), 'hull']].filter(Boolean));
   if (at && at !== v && !(v === 'battle' && at === 'pan') && !body.classList.contains('cine')) S.setView(v, G.phase === 'place' ? 2 : 1.1);
 }
 stage.base = () => 'battle';
@@ -164,12 +165,13 @@ stage.base = () => 'battle';
 /* ---------- compose the picture for the part of the window the controls leave free ---------- */
 let composed = '';
 function compose(){
-  const W = innerWidth, H = innerHeight, key = [G.phase, show, sheet, W, H, single.matches, !!room, $('home').hidden, $('foes').style.display, prefs.size].join(); if (key === composed) return; composed = key;
-  const p = $('panels'), top = single.matches && W < H ? $('top').offsetHeight : 0; let r = null;
+  const W = innerWidth, H = innerHeight, over = overhead(), key = [G.phase, show, sheet, over, W, H, single.matches, !!room, $('home').hidden, $('foes').style.display, prefs.size].join(); if (key === composed) return; composed = key;
+  const p = $('panels'), top = single.matches && W < H ? $('top').offsetHeight : 0, head = $(G.phase === 'battle' ? 'news' : 'turn').getBoundingClientRect().bottom; let r = null;
   if (G.phase === 'menu'){ const t = $('title'), first = $('title').firstElementChild.getBoundingClientRect(); r = W > H ? { x: Math.min(t.offsetWidth * .86, W * .5), y: 0, w: W - Math.min(t.offsetWidth * .86, W * .5), h: H } : { x: 0, y: 0, w: W, h: Math.max(H * .3, first.top + 8) }; }
-  else if (single.matches){ if (sheet || G.phase === 'place') r = W < H ? { x: 0, y: top * .6, w: W, h: p.offsetTop - top * .6 } : { x: 0, y: 0, w: p.offsetLeft, h: H }; }
-  else if (G.phase === 'place'){ const c = $('chartPanel').getBoundingClientRect(), side = room && !$('room').hidden ? $('room').offsetWidth : 0; r = W > H ? { x: c.right, y: 0, w: W - c.right - side, h: H } : { x: 0, y: 0, w: W, h: c.top }; }
-  else if (W < H) r = { x: 0, y: 0, w: W, h: $('radarPanel').getBoundingClientRect().top };
+  else if (single.matches){ if (sheet || G.phase === 'place') { const y = over ? head : W < H ? top * .6 : 0; r = W < H ? { x: 0, y, w: W, h: p.offsetTop - y } : { x: 0, y, w: p.offsetLeft, h: H - y }; } }
+  else if (G.phase === 'place'){ const c = $('chartPanel').getBoundingClientRect(), side = room && !$('room').hidden ? $('room').offsetWidth : 0; r = W > H ? { x: c.right, y: head, w: W - c.right - side, h: H - head } : { x: 0, y: head, w: W, h: c.top - head }; }
+  else if (W < H) r = { x: 0, y: over ? head : 0, w: W, h: $('radarPanel').getBoundingClientRect().top - (over ? head : 0) };
+  else if (over){ const a = $('chartPanel').getBoundingClientRect().right, b = $('radarPanel').getBoundingClientRect().left; r = { x: a, y: head, w: b - a, h: H - head }; }
   S.frameTo(r, !stage.frames);
 }
 addEventListener('resize', () => { composed = ''; render(); });
@@ -402,7 +404,8 @@ function tip(id, text, anchor){
 }
 const untip = () => { if ($('tip').hidden) return; $('tip').hidden = true; document.querySelectorAll('.glow').forEach(e => e.classList.remove('glow')); };
 function advise(){
-  if (!myTurnNow()) return; const marks = [...foe().marks], hits = marks.filter(([, m]) => m.k === 'hit').map(([i, m]) => ({ i, t: m.t })), hurt = afloat(G.me).find(s => s.holes.length && s.lastHit === G.t - 1), keys = last !== 'pointer';
+  if (!myTurnNow()) return; if (($('panels').getAnimations?.() || []).length) return S.after(.2, advise); // let the panel come to rest first, or the tip lands on top of it
+  const marks = [...foe().marks], hits = marks.filter(([, m]) => m.k === 'hit').map(([i, m]) => ({ i, t: m.t })), hurt = afloat(G.me).find(s => s.holes.length && s.lastHit === G.t - 1), keys = last !== 'pointer';
   tip('aim', keys ? `Move the sight with the arrows. Press ${okKey()} to fire.` : coarse ? 'Tap a square to aim, or slide your finger to it. Then press Fire.' : 'Click a square to aim, then press Fire. Or click the same square again.', $('radar'))
     || (hits.length && tip('hit', 'That bright mark is a hit. Ships are 2 to 5 squares long, so try a square next to it.', $('radar')))
     || (hurt && G.moves && tip('move', `Your ${low(hurt.id)} is hit. You can drag her somewhere else instead of firing, up to ${MOVES} times a battle.`, single.matches ? $('chartTab') : $('chart')))
