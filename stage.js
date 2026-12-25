@@ -89,10 +89,10 @@ export const showGrid = on => { gridGroup.visible = on; sea.renderOrder = on ? -
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
   const lines = new THREE.LineSegments(geo, seaMat(0xdff4ff, .34)); lines.renderOrder = -1; lines.frustumCulled = false; lines.layers.set(1); gridGroup.add(lines);
   const label = text => {
-    const c = document.createElement('canvas'), g = c.getContext('2d'), map = new THREE.CanvasTexture(c); c.width = c.height = 96;
-    const write = () => { g.clearRect(0, 0, 96, 96); g.font = '600 58px "National Park",system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = 'rgba(3,14,24,.9)'; g.shadowBlur = 12; g.fillStyle = '#fff'; g.fillText(text, 48, 51); g.fillText(text, 48, 51); map.needsUpdate = true; };
+    const c = document.createElement('canvas'), g = c.getContext('2d'), map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; c.width = c.height = 96;
+    const write = () => { g.clearRect(0, 0, 96, 96); g.font = '600 58px "National Park",system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 11; g.strokeStyle = 'rgba(4,20,32,.72)'; g.shadowColor = 'rgba(4,20,32,.9)'; g.shadowBlur = 10; g.strokeText(text, 48, 51); g.shadowBlur = 0; g.fillStyle = '#fff'; g.fillText(text, 48, 51); map.needsUpdate = true; }; // dark edge, so it reads on foam as well as on dark water
     write(); if (document.fonts && document.fonts.load) document.fonts.load('600 58px "National Park"').then(write, () => {});
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, fog: false, opacity: .8 }));
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, fog: false, opacity: .9 }));
     s.scale.set(5.8, 5.8, 1); s.layers.set(1); return s;
   };
   for (let k = 0; k < N; k++){
@@ -252,7 +252,7 @@ export function explode(p, scale = 1){
   for (let k = 0; k < 4; k++) fx.puff.add({ x: p.x + rnd(-1, 1) * scale, y: p.y + rnd(1, 3) * scale, z: p.z + rnd(-1, 1) * scale, vx: WIND[0] * .7 + rnd(-.7, .7), vy: rnd(2, 4), vz: WIND[2] * .7 + rnd(-.7, .7), drag: .12, size: 3 * scale, size1: rnd(10, 15) * scale, life: rnd(6, 9), t: 0, rot: rnd(0, 6.28), spin: rnd(-.1, .1), tint: SOOT, alpha: .72, fire: 0, from: 6, to: 60, fade: .7, rise: .22 });
   for (let k = 0; k < 46; k++){ const a = Math.random() * 6.283, e = rnd(.15, 1.45), s = rnd(7, 24) * Math.sqrt(scale); flame.spawn(p.x, p.y, p.z, Math.cos(a) * Math.cos(e) * s, Math.sin(e) * s, Math.sin(a) * Math.cos(e) * s, rnd(.7, 2.1), .21, .05, 9, 3.8, 1.0, 1, -9.8, .35); }
   for (let k = 0; k < 16; k++){ const a = Math.random() * 6.283, s = rnd(3, 10) * Math.sqrt(scale); smoke.spawn(p.x, p.y, p.z, Math.cos(a) * s, rnd(6, 15), Math.sin(a) * s, rnd(1.4, 2.8), rnd(.18, .42), .15, .02, .02, .022, 1, -9.8, .05); }
-  blink(p.clone().add(new THREE.Vector3(0, 2.5, 3)), 5200 * scale, .9);
+  blink(p.clone().add(new THREE.Vector3(0, 2.5, 3)), 4200 * scale, .8);
 }
 // gun flash and powder smoke, turned to follow the barrel on screen
 export function muzzle(p, dir, s = 1){
@@ -372,13 +372,13 @@ const TITLE = { dreadnought: [-6, -15, -1.10], cruiser: [50, -74, -1.32], carrie
 export function titleFleet(){ for (const id in TITLE){ const o = shipObj('player', id), [x, z, ry] = TITLE[id]; o.outer.position.set(x, 0, z); o.outer.rotation.y = ry; o.outer.visible = true; } }
 // cut to a ship going down, then hand the battle back
 export function sinkShip(o, lx, done){
-  sfx.sunk(); breakShip(o, lx);
+  sfx.sunk(); breakShip(o, lx); const big = THREE.MathUtils.clamp(o.L / 40, .5, 1); // a destroyer has less to blow up than a battleship
   const at = (x, y = 3) => shipPoint(o, x, y);
-  explode(at(o.breakX, 4), 2.2); glow(at(o.breakX, 5), 40, .5);
-  for (let k = 0; k < 5; k++) after(.35 + k * .55, () => { explode(at(o.breakX + rnd(-.3, .3) * o.L, rnd(2, 5)), rnd(1.1, 1.9)); if (k % 2) sfx.rumble(); });
-  for (const s of [-1, 1]){ const e = addEmitter(new THREE.Vector3(), 1.5, true, 9); e.follow = { o, lx: o.breakX + s * 2.5, ly: 2.5, lz: 0 }; e.wreck = true; }
-  const slick = addEmitter(at(o.breakX, .8), 1.1, true, 26); slick.pos.y = .8; // burning oil where she went down
-  addEmitter(at(0, 1.5), 1.7, false, 40);
+  explode(at(o.breakX, 4), 2.2 * big); glow(at(o.breakX, 5), 40 * big, .5);
+  for (let k = 0; k < 5; k++) after(.35 + k * .55, () => { explode(at(o.breakX + rnd(-.3, .3) * o.L, rnd(2, 5)), rnd(1.1, 1.9) * big); if (k % 2) sfx.rumble(); });
+  for (const s of [-1, 1]){ const e = addEmitter(new THREE.Vector3(), 1.5 * big, true, 9); e.follow = { o, lx: o.breakX + s * 2.5, ly: 2.5, lz: 0 }; e.wreck = true; }
+  const slick = addEmitter(at(o.breakX, .8), .5 + .6 * big, true, 26); slick.pos.y = .8; // burning oil where she went down
+  addEmitter(at(0, 1.5), .5 + 1.2 * big, false, 40);
   splash(at(o.breakX, 0), 1.6);
   if (stage.photo){ after(1, done); return; }
   look.held = false; look.home(); look.yaw = look.pitch = 0; look.zoom = 1;
@@ -510,7 +510,8 @@ function frame(){
   requestAnimationFrame(frame);
 }
 function lights(dt){
-  blastT = Math.max(0, blastT - dt); const k = blastT / (blast.life || 1); blast.intensity = blastP * k * k; let best = null; for (const e of emitters) if (e.fire && (!best || e.scale > best.scale)) best = e;
+  blastT = Math.max(0, blastT - dt); const k = blastT / (blast.life || 1); blast.intensity = blastP * k * k * k; // a flash, then the fire's own glow
+  let best = null; for (const e of emitters) if (e.fire && (!best || e.scale > best.scale)) best = e;
   if (best){ blaze.position.copy(best.pos).add(_f.set(0, 1.6, 0)); blaze.intensity += (240 * best.scale * (.75 + .18 * Math.sin(time * 17) + .12 * Math.sin(time * 29.3)) - blaze.intensity) * Math.min(1, dt * 8); } else blaze.intensity *= Math.exp(-dt * 4);
   const u = sea.material.uniforms; [blast, blaze].forEach((l, i) => { u.flareP.value[i].copy(l.position); u.flareC.value[i].set(l.color.r, l.color.g, l.color.b).multiplyScalar(l.intensity); });
 }

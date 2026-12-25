@@ -349,7 +349,7 @@ export class Sea extends THREE.Mesh {
       vec3 glint = sunColor * min(D * (0.02 + 0.98 * pow(1.0 - clamp(dot(V, H), 0.0, 1.0), 5.0)) / (4.0 * max(nv, 0.10)), 60.0) * smoothstep(0.0, 0.04, sunDir.y);
       vec3 col = mix(body, refl, F) + glint * clear * (1.0 - 0.6 * froth) + flash * (0.02 + 0.30 * F);
 
-      vec3 lit = vec3(0.0); for (int i = 0; i < 2; i++) if (flareC[i].x > 0.5){ vec3 L = flareP[i] - worldPosition.xyz; float d2 = dot(L, L) + 6.0; L = normalize(L); vec3 h2 = normalize(L + V); float q = max(dot(N, h2), 0.0); lit += flareC[i] / d2 * max(dot(N, L), 0.0); col += flareC[i] / d2 * (0.004 + 0.9 * pow(q, 90.0) * (0.03 + 0.5 * F)); }
+      vec3 lit = vec3(0.0); for (int i = 0; i < 2; i++) if (flareC[i].x > 0.5){ vec3 L = flareP[i] - worldPosition.xyz; float d2 = dot(L, L) + 28.0; L = normalize(L); vec3 h2 = normalize(L + V); float q = max(dot(N, h2), 0.0); lit += flareC[i] / d2 * max(dot(N, L), 0.0); col += flareC[i] / d2 * (0.004 + 0.9 * pow(q, 90.0) * (0.03 + 0.5 * F)); }
       // foam: how much there is comes from the simulation, its lace and bubbles from the texture
       float gust = texture2D(foamTex, vGrid * 0.0031 + 0.2).b, cov = a.w * (0.42 + 0.90 * gust) * 1.12 + b.w * smoothstep(-0.05, 0.35, vUp + (gust - 0.5) * 0.4) * 0.70 + c.w * 0.10;
       cov = 1.0 - (1.0 - min(cov, 1.0)) * (1.0 - min(wk.g * 0.92, 0.95));
