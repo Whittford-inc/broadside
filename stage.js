@@ -4,11 +4,7 @@
    rules: main.js tells it what happens and it plays the scene.
    ===================================================================== */
 import * as THREE from './vendor/three.module.min.js';
-import { EffectComposer } from './vendor/postprocessing/EffectComposer.js';
-import { RenderPass } from './vendor/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from './vendor/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from './vendor/postprocessing/ShaderPass.js';
-import { Pass, FullScreenQuad } from './vendor/postprocessing/Pass.js';
+import { Finish } from './finish.js';
 import { Sea, Wakes, waveHeight, seaUniforms, SEA_GLSL } from './ocean.js';
 import { shipModel, planeModel, halfMaterials, insides, setDetail, preload, surfacesReady, loadShading, DIMS } from './ships.js';
 import { createSky, bearing, sunDir, SUN_COLOR } from './sky.js';
@@ -415,63 +411,11 @@ export function pickShip(x, y, ships){
 function resize(){
   const w = innerWidth, h = innerHeight; basePR = budget(); renderer.setPixelRatio(basePR * scalePR);
   renderer.setSize(w, h, false);
-  if (composer){ composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
+  if (post) post.setSize(canvas.width, canvas.height);
   sea.resize(w * renderer.getPixelRatio(), h * renderer.getPixelRatio());
 }
 export function relayout(){ resize(); frameTo(asked, true); if (VIEWS[cam.view]){ const [p, t] = viewPose(cam.view); glide(p, t, 0, true); } }
-class Shafts extends Pass { // smears the bright part of the sky outward from the sun, at a quarter of the picture's size
-  constructor(steps){
-    super(); this.needsSwap = false; this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
-    this.uniforms = { tDiffuse: { value: null }, sunPos: { value: new THREE.Vector2(.5, .5) }, strength: { value: 0 } };
-    this.quad = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: this.uniforms, defines: { RAY_STEPS: steps }, depthTest: false, depthWrite: false,
-      vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `uniform sampler2D tDiffuse;uniform vec2 sunPos;varying vec2 vUv;
-        void main(){
-          vec2 stp=(vUv-sunPos)*(.92/float(RAY_STEPS));vec2 uv=vUv-stp*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));vec3 acc=vec3(0.);float w=1.;
-          for(int i=0;i<RAY_STEPS;i++){uv-=stp;vec3 s=textureLod(tDiffuse,clamp(uv,0.,1.),0.).rgb;float lum=max(s.r,max(s.g,s.b));acc+=min(s,vec3(6.))*smoothstep(1.2,2.8,lum)*smoothstep(.5,.05,distance(uv,sunPos))*w;w*=.97;}
-          gl_FragColor=vec4(acc/float(RAY_STEPS),1.);
-        }` }));
-  }
-  setSize(w, h){ this.rt.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2)); }
-  render(r, write, read){ if (this.uniforms.strength.value < .001) return; this.uniforms.tDiffuse.value = read.texture; const was = r.getRenderTarget(); r.setRenderTarget(this.rt); this.quad.render(r); r.setRenderTarget(was); }
-}
-let composer = null, rays = null, bloom = null, finish = null;
-if (!params.has('nofx')){
-  try {
-    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: [0, 2, 4][Q] }));
-    composer.addPass(new RenderPass(scene, camera));
-    // crepuscular rays: light from the sun's part of the sky is smeared outward from the sun's place on screen;
-    // wherever a cloud, an island or a mast is in the way the smear is dark, which leaves shafts between them
-    rays = new Shafts([30, 36, 44][Q]);
-    composer.addPass(rays);
-    composer.addPass(bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .15, .6, 1.4));
-    composer.addPass(finish = new ShaderPass({
-      uniforms: { tDiffuse: { value: null }, tRays: { value: null }, rays: { value: 0 }, px: { value: new THREE.Vector2() }, seed: { value: 0 }, gain: { value: 1.0 } },
-      vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `uniform sampler2D tDiffuse,tRays;uniform vec2 px;uniform float seed,gain,rays;varying vec2 vUv;
-        vec3 film(vec3 c){ // ACES response (Hill's fit), then display gamma
-          const mat3 A=mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777),B=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);
-          c=A*(c*gain/.6);c=(c*(c+.0245786)-.000090537)/(c*(.983729*c+.4329510)+.238081);return clamp(B*c,0.,1.);
-        }
-        float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
-        void main(){
-          vec3 c=texture2D(tDiffuse,vUv).rgb;
-          #ifdef CRISP
-            vec3 n=texture2D(tDiffuse,vUv+vec2(px.x,0.)).rgb+texture2D(tDiffuse,vUv-vec2(px.x,0.)).rgb+texture2D(tDiffuse,vUv+vec2(0.,px.y)).rgb+texture2D(tDiffuse,vUv-vec2(0.,px.y)).rgb;
-            vec3 a=c/(1.+c),b=n*.25;b=b/(1.+b);a=clamp(a+clamp((a-b)*.40,-.04,.04),0.,.995);c=a/(1.-a);
-          #endif
-          if(rays>.001){vec2 r=px*3.;c+=(texture2D(tRays,vUv+r).rgb+texture2D(tRays,vUv-r).rgb+texture2D(tRays,vUv+vec2(r.x,-r.y)).rgb+texture2D(tRays,vUv+vec2(-r.x,r.y)).rgb)*.25*rays;}
-          c=film(max(c,0.));float l=dot(c,vec3(.2126,.7152,.0722));
-          c=mix(vec3(l),c,1.10);                                             // a little richer
-          c+=mix(vec3(-.010,.002,.020),vec3(.014,.004,-.014),smoothstep(.05,.75,l))*(1.-l);   // cool shadows, warm lights
-          c=mix(c,c*c*(3.-2.*c),.16);vec2 q=vUv-.5;c*=1.-dot(q,q)*.42;
-          c=mix(c*12.92,1.055*pow(max(c,vec3(.0031308)),vec3(1./2.4))-.055,step(.0031308,c));
-          c+=(h(vUv*911.+seed)-.5)*(.018+.010*(1.-l));gl_FragColor=vec4(c,1.);
-        }`, defines: Q === 2 ? { CRISP: 1 } : {},
-    }));
-    finish.uniforms.tRays.value = rays.rt.texture; finish.uniforms.rays = rays.uniforms.strength; // shared, so set after the pass has made its own copies
-  } catch (e) { console.warn(e); composer = null; }
-}
+let post = null; if (!params.has('nofx')) try { post = new Finish(renderer, scene, camera, { samples: [0, 2, 4][Q], steps: [30, 36, 44][Q], crisp: Q === 2 }); } catch (e) { console.warn(e); }
 addEventListener('resize', relayout);
 const par = { x: 0, y: 0, tx: 0, ty: 0 };
 addEventListener('pointermove', e => { if (e.pointerType === 'touch') return; par.tx = e.clientX / innerWidth * 2 - 1; par.ty = e.clientY / innerHeight * 2 - 1; });
@@ -481,7 +425,7 @@ const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3
 const clock = new THREE.Clock();
 let time = 0, frames = 0;
 const NORENDER = params.has('norender'); // logic-only runs for automated tests
-function render(){ if (NORENDER) return; if (composer) composer.render(); else renderer.render(scene, camera); }
+function render(){ if (NORENDER) return; if (post) post.render(); else renderer.render(scene, camera); }
 function frame(){
   const raw = Math.min(clock.getDelta(), .1), dt = raw * (window.__bsRate || 1), gdt = stage.photo || stage.paused ? 0 : dt * stage.speed;
   if (stage.onFrame) stage.onFrame(raw);
@@ -549,14 +493,13 @@ function frame(){
   const gx = stage.photo ? orbit.t.x : THREE.MathUtils.clamp(cam.t.x, cam.p.x - 160, cam.p.x + 160), gz = stage.photo ? orbit.t.z : THREE.MathUtils.clamp(cam.t.z, cam.p.z - 160, cam.p.z + 160);
   sunLight.target.position.set(gx, 0, gz); sunLight.position.copy(sunLight.target.position).addScaledVector(keyDir, 420);
   scene.fog.color.copy(sky.fogToward(camera.getWorldDirection(_f))); fx.light.fogCol.value.copy(scene.fog.color); fx.light.flash.value.copy(sky.flash).multiplyScalar(6);
-  if (finish){ renderer.getDrawingBufferSize(finish.uniforms.px.value); finish.uniforms.px.value.set(1 / finish.uniforms.px.value.x, 1 / finish.uniforms.px.value.y); finish.uniforms.seed.value = (frames % 97) * .13;
+  if (post){
+    post.seed.value = (frames % 97) * .13; const ahead = camera.getWorldDirection(_f).dot(sunDir);
     // the eye adapts: looking away from the sunset, the picture opens up
-    const away = 1 - THREE.MathUtils.smoothstep(camera.getWorldDirection(_f).dot(sunDir), -.35, .62), g = finish.uniforms.gain; g.value += (.98 + .40 * away + (cam.view === 'fleet' ? .55 : 0) - g.value) * (frames < 3 ? 1 : Math.min(1, dt * 1.4)); }
-  if (rays && rays.enabled){ // where the sun sits on screen, and whether it is in front of the camera at all
-    _f.copy(camera.position).addScaledVector(sunDir, 10000).project(camera);
-    const ahead = _r.set(0, 0, -1).applyQuaternion(camera.quaternion).dot(sunDir);
-    rays.uniforms.sunPos.value.set(_f.x * .5 + .5, _f.y * .5 + .5);
-    rays.uniforms.strength.value = .24 * THREE.MathUtils.smoothstep(ahead, .25, .6) * (1 - THREE.MathUtils.smoothstep(Math.max(Math.abs(_f.x), Math.abs(_f.y)), 1.1, 1.9));
+    post.gain.value += (.98 + .40 * (1 - THREE.MathUtils.smoothstep(ahead, -.35, .62)) + (cam.view === 'fleet' ? .55 : 0) - post.gain.value) * (frames < 3 ? 1 : Math.min(1, dt * 1.4));
+    // where the sun sits on screen, and whether it is in front of the camera at all
+    _f.copy(camera.position).addScaledVector(sunDir, 10000).project(camera); post.sun.set(_f.x * .5 + .5, _f.y * .5 + .5);
+    post.strength = .24 * THREE.MathUtils.smoothstep(ahead, .25, .6) * (1 - THREE.MathUtils.smoothstep(Math.max(Math.abs(_f.x), Math.abs(_f.y)), 1.1, 1.9));
   }
   pace(raw); askTime(); // pace may change the canvas size, which wipes it, so this comes before drawing
   if (!NORENDER){ // the sea is simulated, the wakes laid into it, and the ships mirrored, before the picture itself is drawn
@@ -586,7 +529,7 @@ let lean = false; // last resort: no bloom, no light shafts, reflections and sha
 const gl = renderer.getContext(), timer = gl.getExtension('EXT_disjoint_timer_query_webgl2'), queries = []; let asking = null;
 const lag = { t: 0, n: 0, skip: 0, work: [], good: 0, wait: 8, rose: 0, bar: 21.5, tried: null }; // late means under about 47 frames a second
 const setScale = k => { lag.skip = 6; scalePR = Math.max(.5, Math.min(1, k)); renderer.setPixelRatio(basePR * scalePR); resize(); };
-const goLean = () => { lean = true; sea.every = 3; if (bloom) bloom.enabled = false; if (rays){ rays.enabled = false; rays.uniforms.strength.value = 0; } };
+const goLean = () => { lean = true; sea.every = 3; if (post) post.glow = post.shafts = false; };
 function askTime(){ if (timer && !NORENDER && queries.length < 6){ asking = gl.createQuery(); gl.beginQuery(timer.TIME_ELAPSED_EXT, asking); } }
 function endTime(){ if (asking){ gl.endQuery(timer.TIME_ELAPSED_EXT); queries.push(asking); asking = null; } }
 function pace(dt){
@@ -621,9 +564,8 @@ export function nextSubject(){
 }
 export function savePhoto(){ // drawn again at up to 4K wide for a print-quality grab
   const k = Math.min(3, 3840 / Math.max(innerWidth, innerHeight));
-  renderer.setPixelRatio(k); if (composer){ composer.setPixelRatio(k); composer.setSize(innerWidth, innerHeight); } else renderer.setSize(innerWidth, innerHeight, false);
+  renderer.setPixelRatio(k); renderer.setSize(innerWidth, innerHeight, false); if (post) post.setSize(canvas.width, canvas.height);
   sea.resize(innerWidth * k, innerHeight * k); renderer.shadowMap.needsUpdate = true; sea.reflect(scene, camera, true);
-  if (finish) finish.uniforms.px.value.set(1 / (innerWidth * k), 1 / (innerHeight * k));
   smoke.mat.uniforms.uScale.value = flame.mat.uniforms.uScale.value = canvas.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
   render();
   const a = document.createElement('a'); a.download = 'broadside-' + Date.now() + '.png'; a.href = canvas.toDataURL('image/png'); a.click();
@@ -642,4 +584,4 @@ export async function openStage(onReady, onProgress = () => {}){
   scene.environment = sky.environment; for (let k = 0; k < 24; k++) sea.simulate(k * .25 - 6, .1); // let some foam gather before the curtain rises
   await new Promise(ok => requestAnimationFrame(() => { clock.getDelta(); frame(); ok(); }));
 }
-export const debug = { sea, sky, wakes, look, lag, renderer, composer, rays, bloom, finish, sunLight, setScale, goLean, get area(){ return area; }, eye(a){ cam.view = null; glide(new THREE.Vector3(a[0], a[1], a[2]), new THREE.Vector3(a[3], a[4], a[5]), 0, true); }, get cam(){ return cam; } };
+export const debug = { sea, sky, wakes, look, lag, renderer, scene, camera, get post(){ return post; }, sunLight, setScale, goLean, get area(){ return area; }, eye(a){ cam.view = null; glide(new THREE.Vector3(a[0], a[1], a[2]), new THREE.Vector3(a[3], a[4], a[5]), 0, true); }, get cam(){ return cam; } };

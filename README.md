@@ -89,6 +89,7 @@ Plain JavaScript modules and WebGL 2, with no framework, build step or server.
 | `boards.js` | The radar and the chart |
 | `online.js`, `net.js` | Rooms, and the dependency-free MQTT client under them |
 | `stage.js` | The 3D scene, camera and photo mode |
+| `finish.js` | The last steps of every frame: glow, light shafts, film response |
 | `ocean.js`, `sky.js`, `fx.js` | Sea, sky and coast, fire and smoke |
 | `ships.js`, `yard.js` | The warships, and the tools they are modelled with |
 | `input.js`, `sound.js`, `prefs.js`, `icons.js` | Keyboard, remote and controller; synthesized sound; saved settings; icons |

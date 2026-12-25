@@ -208,7 +208,7 @@ const KELVIN = `// Kelvin's ship-wave integral for a bow and a stern disturbance
 const PASS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 export class Wakes {
   constructor(renderer, size, foamTex, extent = 300){
-    this.renderer = renderer; this.extent = extent; this.splats = [];
+    this.renderer = renderer; this.extent = extent; this.splats = []; this.tick = 0;
     const half = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
     this.rt = new THREE.WebGLRenderTarget(size, size, half); this.kelvin = new THREE.WebGLRenderTarget(720, 280, half);
     this.cam = new THREE.OrthographicCamera(-extent / 2, extent / 2, extent / 2, -extent / 2, -10, 10); this.scene = new THREE.Scene();
@@ -217,15 +217,15 @@ export class Wakes {
     const add = { depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide };
     this.shipMat = () => new THREE.ShaderMaterial({ ...add,
       uniforms: { kelvin: { value: this.kelvin.texture }, foamTex: { value: foamTex }, ship: { value: new THREE.Vector4() }, pose: { value: new THREE.Vector4() }, flow: { value: 0 } },
-      // the quad runs from just ahead of the stem to 3.3 lengths astern
-      vertexShader: `uniform vec4 ship, pose; varying vec2 vP; void main(){ vP = vec2(uv.x * 3.55 - 0.15, (uv.y * 2.0 - 1.0) * 1.35); vec2 l = vec2((0.5 - vP.x) * ship.x, vP.y * ship.x);
+      // the patch runs from just ahead of the stem to 3.3 lengths astern and widens like the wake itself
+      vertexShader: `uniform vec4 ship, pose; varying vec2 vP; void main(){ vP = vec2(uv.x * 3.55 - 0.15, (uv.y * 2.0 - 1.0) * mix(0.34, 1.35, uv.x)); vec2 l = vec2((0.5 - vP.x) * ship.x, vP.y * ship.x);
         vec2 w = pose.xy + vec2(l.x * pose.z + l.y * pose.w, -l.x * pose.w + l.y * pose.z); gl_Position = projectionMatrix * viewMatrix * vec4(w.x, w.y, 0.0, 1.0); }`,
       fragmentShader: `uniform sampler2D kelvin, foamTex; uniform vec4 ship; uniform float flow; varying vec2 vP;
         float n(vec2 p){ return texture2D(foamTex, p).b; } float sq(float x){ return x * x; }
         void main(){
           float a = vP.x, b = abs(vP.y), sp = ship.z, bm = ship.y / ship.x * 0.5, side = vP.y > 0.0 ? 0.37 : 0.0;
           float hull = bm * (a < 0.0 ? 0.0 : a < 0.34 ? pow(max(sin(a / 0.34 * 1.5708), 0.0), 0.85) : a > 0.86 ? mix(1.0, 0.62, smoothstep(0.86, 1.0, a)) : 1.0), e = b - hull;
-          float edge = smoothstep(3.35, 2.4, a) * smoothstep(1.33, 1.05, b) * smoothstep(-0.12, 0.0, a);
+          float edge = smoothstep(3.35, 2.4, a) * smoothstep(1.33, 1.05, b) * smoothstep(-0.12, 0.0, a) * smoothstep(1.0, 0.84, b / mix(0.34, 1.35, (a + 0.15) / 3.55));
           float k = texture2D(kelvin, vec2((a + 0.2) / 3.6, b / 1.4)).r;
           vec2 q = vec2(a * 1.6 - flow * 1.6, b * 2.2 + side); float g1 = n(q), g2 = n(q * vec2(2.7, 3.1) + 0.31), g = g1 * 0.6 + g2 * 0.4;
           // the sheet thrown up at the stem, curling away from the bow
@@ -255,6 +255,7 @@ export class Wakes {
   /* a patch of broken water: radius in world units, life in seconds, ring = height of the wave it sends out */
   splat(x, z, radius, life, foam = 1, ring = 0){ if (this.splats.length > 94) this.splats.shift(); this.splats.push({ x, z, radius, life, foam, ring, t: 0 }); }
   update(dt, time, ships, cx = 0, cz = 0){
+    this.gap = (this.gap || 0) + dt; if (this.tick++ % 2 && cx === this.cam.position.x && cz === this.cam.position.y) return; dt = this.gap; this.gap = 0; // every second frame is often enough for foam
     this.cam.position.set(cx, cz, 0); seaUniforms.wakeRect.value.x = cx; seaUniforms.wakeRect.value.y = cz;
     ships.forEach((s, i) => {
       let o = this.ships[i]; if (!o){ const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 1, 1), this.shipMat()); mesh.frustumCulled = false; this.scene.add(mesh); o = this.ships[i] = mesh; }
@@ -384,7 +385,7 @@ export class Sea extends THREE.Mesh {
   /* mirrored view of the scene (ships, fire, smoke; not the sky) in the plane of the sea */
   reflect(scene, camera, now = false){
     const u = this.material.uniforms; u.waveFocus.value.set(camera.position.x, camera.position.z);
-    if (!now && this.tick++ % (this.every || (this.quality ? 1 : 2))) return; const m = this.mCam, r = this.renderer;
+    if (!now && this.tick++ % (this.every || 2)) return; const m = this.mCam, r = this.renderer;
     camera.updateMatrixWorld(); m.position.set(camera.position.x, -camera.position.y, camera.position.z);
     const f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion), up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion); m.up.set(up.x, -up.y, up.z);
     m.lookAt(m.position.x + f.x, m.position.y - f.y, m.position.z + f.z); m.far = camera.far; m.updateMatrixWorld(); m.projectionMatrix.copy(camera.projectionMatrix);
