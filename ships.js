@@ -33,8 +33,8 @@ function plates(g, S, base, rust){
   }
 }
 const T = {
-  hull: canvasTex((g, S) => plates(g, S, '#c3cad3', 90)),
-  steel: canvasTex((g, S) => plates(g, S, '#b9c2cc', 50)),
+  hull: canvasTex((g, S) => plates(g, S, '#c3cad3', 34)),
+  steel: canvasTex((g, S) => plates(g, S, '#b9c2cc', 22)),
   deck: canvasTex((g, S) => {
     g.fillStyle = '#a58c68'; g.fillRect(0, 0, S, S);
     for (let y = 0; y < S; y += 13){
@@ -80,7 +80,7 @@ class Builder {
   raw(mat, geo){
     const g = geo.index ? geo.toNonIndexed() : geo;
     if (!g.attributes.normal) g.computeVertexNormals();
-    boxUV(g, mat === 'deck' ? .1 : .125);
+    boxUV(g, mat === 'deck' ? .55 : mat === 'flight' ? .3 : .42);
     if (mat === 'hull' && !g.attributes.color){
       const c = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < c.length; i += 3) c.set(this.tint || GREY, i);
       g.setAttribute('color', new THREE.BufferAttribute(c, 3));
@@ -101,11 +101,11 @@ class Builder {
     g.applyMatrix4(new THREE.Matrix4().compose(a.add(b).multiplyScalar(.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()), new THREE.Vector3(1, 1, 1)));
     this.raw(mat, g);
   }
-  rail(x0, z0, x1, z1, y, h = .34){
-    this.rod('dark', .022, x0, y + h, z0, x1, y + h, z1, 4); this.rod('dark', .016, x0, y + h * .5, z0, x1, y + h * .5, z1, 4);
-    this.rod('dark', .022, x0, y, z0, x0, y + h, z0, 4);
+  rail(x0, z0, x1, z1, y, h = .19){
+    this.rod('dark', .011, x0, y + h, z0, x1, y + h, z1, 4); this.rod('dark', .008, x0, y + h * .5, z0, x1, y + h * .5, z1, 4);
+    this.rod('dark', .011, x0, y, z0, x0, y + h, z0, 4);
   }
-  railBox(cx, cz, l, w, y, h = .34){
+  railBox(cx, cz, l, w, y, h = .19){
     const a = [[-l / 2, -w / 2], [l / 2, -w / 2], [l / 2, w / 2], [-l / 2, w / 2]];
     for (let k = 0; k < 4; k++){ const p = a[k], q = a[(k + 1) % 4]; this.rail(cx + p[0], cz + p[1], cx + q[0], cz + q[1], y, h); }
   }
@@ -117,8 +117,8 @@ class Builder {
     }
   }
   radar(x, y, z, w, h){
-    for (let k = 0; k <= 4; k++) this.box('dark', .035, h, .035, x, y, z + (k - 2) * w / 4);
-    for (let k = 0; k <= 3; k++) this.box('dark', .035, .035, w, x, y + k * h / 3, z);
+    for (let k = 0; k <= 4; k++) this.box('dark', .02, h, .02, x, y, z + (k - 2) * w / 4);
+    for (let k = 0; k <= 3; k++) this.box('dark', .02, .02, w, x, y + k * h / 3, z);
   }
   build(){
     const grp = new THREE.Group();
@@ -131,7 +131,7 @@ class Builder {
 
 /* ---------- lofted hull with sheer, flare, a raked stem and a painted waterline ---------- */
 function hullLoft(L, B, D, F, o){
-  const NS = 56, RED = [.40, .11, .09], BOOT = [.05, .05, .06], PAINT = o.paint || [.42, .47, .54];
+  const NS = 56, RED = o.red || [.40, .11, .09], BOOT = [.05, .05, .06], PAINT = o.paint || [.34, .40, .48], W0 = .1, W1 = .3; // boot topping about 0.6 to 1.7 m above the water
   const deckY = t => F + o.sheerBow * Math.pow(Math.max(0, t / .5), 2.2) + o.sheerStern * Math.pow(Math.max(0, (-t - .3) / .2), 2);
   const plan = t => {
     let P;
@@ -144,7 +144,7 @@ function hullLoft(L, B, D, F, o){
   for (let i = 0; i <= NS; i++){
     const t = -.5 + i / NS, dy = deckY(t), bd = plan(t), bow = ss((t - .1) / .4), stern = ss((-t - .26) / .24);
     const keel = -D * (t > .36 ? 1 - Math.pow((t - .36) / .14, 2) * .96 : t < -.38 ? 1 - Math.pow((-t - .38) / .12, 2) * .86 : 1);
-    const sw = (.3 - keel) / (dy - keel), sb = (.62 - keel) / (dy - keel), sl = [];
+    const sw = (W0 - keel) / (dy - keel), sb = (W1 - keel) / (dy - keel), sl = [];
     for (let k = 0; k < 5; k++) sl.push(sw * k / 4);
     sl.push(sw + .0005, sb, sb + .0005, sb + (1 - sb) / 3, sb + (1 - sb) * 2 / 3, 1);
     for (let side = 0; side < 2; side++) for (let j = 0; j < R; j++){
@@ -213,105 +213,125 @@ function aa(b, x, y, z, s, yaw){
   for (const o of [-.1, .1]) gun(b, x, y + s * .42, z + o * s, s * .9, s * .028, yaw, .9);
 }
 
-/* ---------- battleships, cruisers, destroyers ---------- */
-function gunShip(L, B, o){
-  const b = new Builder(), h = hullLoft(L, B, B * .5, B * .42, { sheerBow: B * .26, sheerStern: B * .05, transom: .5, par: .06, bowPow: 1.55, flare: .7, rake: B * .55, paint: o.paint });
-  b.tint = o.paint;
-  b.raw('hull', h.hull); b.raw(o.deck, h.deck);
-  const dk = h.deckAt, t = B * o.ts, funnels = [];
+/* ---------- real-class proportions ----------
+   Every ship is modelled from a real class, all on one scale, so they are also
+   the right size next to each other. One board square is 57.4 m: a Fletcher-class
+   destroyer (114.8 m) fills exactly two. Principal dimensions are the class's
+   published length overall, beam and draft; deck and mast heights are approximate.
+     Carrier      Essex class        265.8 x 28.3 m (45.0 m over the flight deck), draft 8.4 m
+     Dreadnought  Nagato class 1944  224.9 x 34.6 m, draft 9.5 m
+     Cruiser      Atlanta class      165.0 x 16.1 m, draft 6.3 m
+     Submarine    I-400 class        122.0 x 12.0 m, draft 7.0 m
+     Destroyer    Fletcher class     114.8 x 12.0 m, draft 5.3 m                    */
+export const METRES_PER_UNIT = 114.8 / 20;
+const m = x => x / METRES_PER_UNIT;
+export const CLASSES = {
+  carrier:     { name: 'Essex class',       L: 265.8,  B: 28.3, D: 8.4 },
+  dreadnought: { name: 'Nagato class',      L: 224.94, B: 34.6, D: 9.49 },
+  cruiser:     { name: 'Atlanta class',     L: 165.05, B: 16.1, D: 6.25 },
+  submarine:   { name: 'I-400 class',       L: 122,    B: 12,   D: 7 },
+  destroyer:   { name: 'Fletcher class',    L: 114.8,  B: 12,   D: 5.3 },
+};
+export const DIMS = Object.fromEntries(Object.entries(CLASSES).map(([k, c]) => [k, [m(c.L), m(c.B)]]));
+
+/* ---------- gun ships: battleship, cruiser, destroyer (all sizes below in metres) ---------- */
+function gunShip(c, o){
+  const L = m(c.L), B = m(c.B), b = new Builder(), funnels = [];
+  const h = hullLoft(L, B, m(c.D), m(o.free), { sheerBow: m(o.sheerBow), sheerStern: m(o.sheerStern || 0), transom: o.transom, par: o.par, bowPow: o.bowPow, flare: o.flare, rake: m(o.rake), paint: o.paint });
+  b.tint = o.paint; b.raw('hull', h.hull); b.raw(o.deck, h.deck);
+  const dk = x => h.deckAt(x), X = f => f * L;
   deckRails(b, h, L, -.49, .47);
   // foredeck: breakwater, capstans, anchor chains, jackstaff
   for (const s of [-1, 1]){
-    b.box('steel', B * .5, B * .09, .05, L * .385, dk(L * .385), s * B * .14, s * .62);
-    b.rod('dark', .035, L * .40, dk(L * .4) + .04, s * B * .06, L * .475, dk(L * .475) + .04, s * B * .03, 4);
-    b.cyl('dark', B * .035, B * .04, B * .06, L * .43, dk(L * .43), s * B * .08);
-    b.box('dark', B * .1, B * .1, B * .03, L * .462, dk(L * .46) - B * .16, s * h.beamAt(L * .455) * 1.06);
+    b.box('steel', B * .42, m(1.1), m(.25), X(.395), dk(X(.395)), s * B * .12, s * .62);
+    b.rod('dark', m(.18), X(.41), dk(X(.41)) + .03, s * B * .05, X(.478), dk(X(.478)) + .03, s * B * .025, 4);
+    b.cyl('dark', m(.7), m(.8), m(.8), X(.435), dk(X(.435)), s * B * .07);
   }
-  b.rod('dark', .025, L * .485, dk(L * .485), 0, L * .485, dk(L * .485) + B * .32, 0, 4);
+  b.rod('dark', m(.12), X(.487), dk(X(.487)), 0, X(.487), dk(X(.487)) + m(4), 0, 4);
   // main battery
-  for (let k = 0; k < o.fwd; k++){
-    const x = L * (.33 - k * o.gap), lift = k * t * .5;
-    if (lift) b.cyl('steel', t * .5, t * .53, lift, x, dk(x), 0, 0, 0, 16);
-    turret(b, x, dk(x) + lift, t, o.n, 1);
+  const ts = m(o.turret);
+  for (const t of o.turrets){
+    const x = X(t.x), lift = m(t.lift || 0);
+    if (lift) b.cyl('steel', ts * .5, ts * .53, lift, x, dk(x), 0, 0, 0, 16);
+    turret(b, x, dk(x) + lift, ts, o.barrels, t.x > 0 ? 1 : -1);
   }
-  for (let k = 0; k < o.aft; k++){
-    const x = -L * (.33 - k * o.gap), lift = k * t * .5;
-    if (lift) b.cyl('steel', t * .5, t * .53, lift, x, dk(x), 0, 0, 0, 16);
-    turret(b, x, dk(x) + lift, t, o.n, -1);
+  // superstructure decks with lit scuttles
+  const d0 = dk(0), l1 = m(o.deck1.h), l2 = m(o.deck2.h), x1 = X(o.deck1.x), x2 = X(o.deck2.x);
+  b.box('steel', X(o.deck1.l), l1, B * o.deck1.w, x1, d0); b.railBox(x1, 0, X(o.deck1.l), B * o.deck1.w, d0 + l1);
+  b.box('steel', X(o.deck2.l), l2, B * o.deck2.w, x2, d0 + l1); b.railBox(x2, 0, X(o.deck2.l), B * o.deck2.w, d0 + l1 + l2);
+  for (const s of [-1, 1]){
+    b.windows(x1, d0 + l1 * .5, s * (B * o.deck1.w / 2 + .012), X(o.deck1.l) * .94, Math.round(c.L * o.deck1.l / 5), true, m(.45));
+    b.windows(x2, d0 + l1 + l2 * .5, s * (B * o.deck2.w / 2 + .012), X(o.deck2.l) * .92, Math.round(c.L * o.deck2.l / 5), true, m(.45));
   }
-  // superstructure decks
-  const d0 = dk(0), l1 = B * .2, l2 = B * .19;
-  b.box('steel', L * .36, l1, B * .72, -L * .025, d0); b.railBox(-L * .025, 0, L * .36, B * .72, d0 + l1);
-  b.box('steel', L * .25, l2, B * .54, -L * .005, d0 + l1); b.railBox(-L * .005, 0, L * .25, B * .54, d0 + l1 + l2);
-  for (const s of [-1, 1]){ b.windows(-L * .025, d0 + l1 * .5, s * B * .362, L * .34, 16, true, .08); b.windows(-L * .005, d0 + l1 + l2 * .5, s * B * .272, L * .23, 11, true, .08); }
-  // conning tower and bridge with lit windows
-  const tx = L * .075, ty0 = d0 + l1 + l2;
-  b.cyl('steel', B * .17, B * .19, B * .24, tx + B * .2, ty0, 0, 0, 0, 12);
-  b.box('steel', B * .42, B * .22, B * .56, tx, ty0); b.windows(tx + B * .212, ty0 + B * .13, 0, B * .5, 8, false, .1);
-  for (const s of [-1, 1]) b.windows(tx, ty0 + B * .13, s * B * .282, B * .36, 5, true, .1);
-  // pagoda foremast: alternating platforms and cabins, each with rails
-  let y = ty0 + B * .22;
-  for (let j = 0; j < o.tiers; j++){
-    const w = B * (.46 - j * .042), ch = B * (j === o.tiers - 1 ? .16 : .2);
-    b.box('steel', w * 1.25, B * .035, w * 1.4, tx, y); b.railBox(tx, 0, w * 1.25, w * 1.4, y + B * .035, .26);
-    b.box('steel', w * .82, ch, w * .86, tx - w * .08, y + B * .035);
-    if (j % 2 === 0) b.windows(tx - w * .08 + w * .412, y + B * .035 + ch * .6, 0, w * .8, 6, false, .07);
-    if (j === 1 || j === 3) for (const s of [-1, 1]){ b.cyl('dark', B * .05, B * .05, B * .07, tx, y + B * .035, s * w * .6, 0, 0, 8); aa(b, tx - w * .45, y + B * .035, s * w * .55, B * .16, s > 0 ? -1.2 : 1.2); }
-    y += B * .035 + ch;
+  // bridge tower: stacked platforms and cabins up to the director
+  const tx = X(o.bridge.x), top01 = d0 + l1 + l2;
+  let y = top01;
+  const tiers = o.bridge.tiers, th = (m(o.bridge.top) - y - m(3.2)) / tiers;
+  b.cyl('steel', m(o.bridge.w * .34), m(o.bridge.w * .38), th * 1.1, tx + m(o.bridge.w * .5), y, 0, 0, 0, 12);
+  for (let j = 0; j < tiers; j++){
+    const w = m(o.bridge.w * (1 - j * o.bridge.taper)), plat = m(.35), ch = th - plat;
+    b.box('steel', w * 1.22, plat, w * 1.36, tx, y); b.railBox(tx, 0, w * 1.22, w * 1.36, y + plat, m(1.05));
+    b.box('steel', w * .82, ch, w * .86, tx - w * .07, y + plat);
+    if (j % 2 === 0 || j === tiers - 1){ b.windows(tx - w * .07 + w * .412, y + plat + ch * .62, 0, w * .8, 6, false, m(.42)); for (const s of [-1, 1]) b.windows(tx - w * .07, y + plat + ch * .62, s * (w * .43 + .01), w * .7, 4, true, m(.42)); }
+    if (o.bridge.aaTiers && o.bridge.aaTiers.includes(j)) for (const s of [-1, 1]) aa(b, tx - w * .4, y + plat, s * w * .56, m(2.2), s > 0 ? -1.2 : 1.2);
+    y += th;
   }
-  // tripod legs, director, rangefinder arms, mattress radar, topmast
-  for (const s of [-1, 1]) b.rod('steel', B * .035, tx - B * .55, d0 + l1, s * B * .22, tx - B * .1, y, s * B * .05, 6);
-  b.cyl('steel', B * .13, B * .15, B * .14, tx, y, 0, 0, 0, 12);
-  b.box('steel', B * .1, B * .09, B * 1.12, tx, y + B * .14);
-  for (const s of [-1, 1]) b.box('dark', B * .13, B * .12, B * .08, tx, y + B * .125, s * B * .56);
-  b.radar(tx - B * .12, y + B * .3, 0, B * .62, B * .36);
-  b.rod('dark', B * .022, tx - B * .06, y + B * .2, 0, tx - B * .06, y + B * 1.0, 0, 5);
-  b.rod('dark', B * .014, tx - B * .06, y + B * .78, -B * .34, tx - B * .06, y + B * .78, B * .34, 4);
-  b.box('glow', .06, .06, .06, tx - B * .06, y + B * 1.0);
-  // funnels with caps, steam pipes and searchlight platforms
-  for (let f = 0; f < o.funnels; f++){
-    const x = -L * (.05 + f * .09), fh = B * .78, fy = d0 + l1 + l2;
-    b.cyl('steel', B * .13, B * .175, fh, x, fy, 0, 0, .13, 16, 1.3, .82);
-    b.cyl('dark', B * .14, B * .135, B * .09, x - fh * .062, fy + fh * .95, 0, 0, .13, 16, 1.3, .82);
-    b.cyl('steel', B * .15, B * .15, B * .025, x - fh * .03, fy + fh * .55, 0, 0, .13, 16, 1.3, .82);
-    for (const s of [-1, 1]){ b.rod('dark', B * .018, x - B * .2, fy, s * B * .06, x - B * .2 - fh * .11, fy + fh * .92, s * B * .06, 5); b.box('steel', B * .2, B * .03, B * .2, x, fy + B * .3, s * B * .24); b.cyl('dark', B * .05, B * .05, B * .08, x, fy + B * .33, s * B * .24, 0, 0, 8); }
-    funnels.push([x - fh * .13, fy + fh, 0]);
+  for (const s of [-1, 1]) b.rod('steel', m(.45), tx - m(o.bridge.w * .9), top01, s * m(o.bridge.w * .34), tx - m(o.bridge.w * .12), y, s * m(.6), 6);
+  b.cyl('steel', m(1.8), m(2.1), m(2), tx, y, 0, 0, 0, 12);                      // main director
+  b.box('steel', m(1.2), m(1.1), m(o.bridge.finder), tx, y + m(2));                // rangefinder arms
+  for (const s of [-1, 1]) b.box('dark', m(1.5), m(1.4), m(.9), tx, y + m(1.85), s * m(o.bridge.finder / 2));
+  b.radar(tx - m(1.4), y + m(3.6), 0, m(o.bridge.radar), m(o.bridge.radar * .55));
+  const mt = m(o.foremast);
+  b.rod('dark', m(.3), tx - m(1), y + m(2), 0, tx - m(1), mt, 0, 5);
+  b.rod('dark', m(.16), tx - m(1), mt - m(4), -m(o.yard), tx - m(1), mt - m(4), m(o.yard), 4);
+  b.box('glow', .05, .05, .05, tx - m(1), mt);
+  // funnels with caps and steam pipes
+  for (const f of o.funnels){
+    const x = X(f.x), fy = top01, fh = m(f.top) - fy, r = m(f.w / 2);
+    b.cyl('steel', r * .88, r, fh, x, fy, 0, 0, f.rake, 16, f.l / f.w, 1);
+    b.cyl('dark', r * .92, r * .9, m(1.2), x - fh * Math.sin(f.rake) * .5, fy + fh * .95, 0, 0, f.rake, 16, f.l / f.w, 1);
+    b.cyl('steel', r * 1.04, r * 1.04, m(.3), x - fh * Math.sin(f.rake) * .28, fy + fh * .55, 0, 0, f.rake, 16, f.l / f.w, 1);
+    for (const s of [-1, 1]) b.rod('dark', m(.2), x - r * f.l / f.w - m(.3), fy, s * m(.8), x - r * f.l / f.w - m(.3) - fh * Math.sin(f.rake), fy + fh * .92, s * m(.8), 5);
+    funnels.push([x - fh * Math.sin(f.rake), fy + fh + m(1), 0]);
   }
   // boats on chocks, with davits
-  for (const s of [-1, 1]) for (let k = 0; k < o.boats; k++){
-    const x = -L * (.1 + k * .055);
-    b.add('white', new THREE.CapsuleGeometry(B * .055, B * .32, 3, 8), x, d0 + l1 + B * .09, s * B * .31, 0, 0, Math.PI / 2, 1, 1, 1.25);
-    b.rod('dark', .03, x - B * .2, d0 + l1, s * B * .36, x - B * .2, d0 + l1 + B * .24, s * B * .31, 4);
-    b.rod('dark', .03, x + B * .2, d0 + l1, s * B * .36, x + B * .2, d0 + l1 + B * .24, s * B * .31, 4);
+  for (const s of [-1, 1]) for (const bx of o.boats){
+    const x = X(bx);
+    b.add('white', new THREE.CapsuleGeometry(m(1.1), m(7), 3, 8), x, d0 + l1 + m(1.5), s * B * o.deck1.w * .42, 0, 0, Math.PI / 2, 1, 1, 1.2);
+    for (const e of [-1, 1]) b.rod('dark', m(.14), x + e * m(3.4), d0 + l1, s * B * o.deck1.w * .49, x + e * m(3.4), d0 + l1 + m(3.4), s * B * o.deck1.w * .42, 4);
   }
-  // aft control tower and mainmast
-  const ax = -L * .17;
-  b.box('steel', B * .34, B * .32, B * .38, ax, d0 + l1); b.box('steel', B * .42, B * .03, B * .5, ax, d0 + l1 + B * .32); b.railBox(ax, 0, B * .42, B * .5, d0 + l1 + B * .35, .26);
-  b.cyl('steel', B * .1, B * .12, B * .16, ax, d0 + l1 + B * .35, 0, 0, 0, 10); b.box('steel', B * .07, B * .07, B * .7, ax, d0 + l1 + B * .5);
-  b.windows(ax - B * .172, d0 + l1 + B * .2, 0, B * .3, 4, false, .08);
-  const mx = -L * .135;
-  b.rod('dark', B * .03, mx, d0 + l1, 0, mx - B * .08, d0 + B * 1.75, 0, 6);
-  for (const s of [-1, 1]) b.rod('dark', B * .02, mx - B * .3, d0 + l1, s * B * .16, mx - B * .06, d0 + B * 1.2, 0, 5);
-  b.rod('dark', B * .014, mx - B * .07, d0 + B * 1.45, -B * .4, mx - B * .07, d0 + B * 1.45, B * .4, 4);
-  b.radar(mx - B * .1, d0 + B * 1.52, 0, B * .34, B * .2);
+  // after control position and mainmast
+  const ax = X(o.aft.x), ay = d0 + l1;
+  b.box('steel', m(o.aft.l), m(o.aft.h), m(o.aft.w), ax, ay); b.box('steel', m(o.aft.l * 1.2), m(.35), m(o.aft.w * 1.25), ax, ay + m(o.aft.h)); b.railBox(ax, 0, m(o.aft.l * 1.2), m(o.aft.w * 1.25), ay + m(o.aft.h + .35), m(1.05));
+  b.cyl('steel', m(1.5), m(1.8), m(1.8), ax, ay + m(o.aft.h + .35), 0, 0, 0, 10); b.box('steel', m(1), m(1), m(o.bridge.finder * .7), ax, ay + m(o.aft.h + 2.1));
+  b.windows(ax - m(o.aft.l / 2) - .012, ay + m(o.aft.h * .6), 0, m(o.aft.w * .8), 4, false, m(.42));
+  const mx = X(o.mainmast.x), mm = m(o.mainmast.top);
+  b.rod('dark', m(.4), mx, ay, 0, mx - m(1.2), mm, 0, 6);
+  for (const s of [-1, 1]) b.rod('dark', m(.26), mx - m(5), ay, s * m(3), mx - m(1), mm * .72, 0, 5);
+  b.rod('dark', m(.15), mx - m(1.1), mm - m(5), -m(o.yard * .9), mx - m(1.1), mm - m(5), m(o.yard * .9), 4);
+  b.radar(mx - m(1.6), mm - m(3.4), 0, m(o.bridge.radar * .6), m(o.bridge.radar * .35));
   // secondary battery and anti-aircraft mounts
-  if (o.sec) for (const s of [-1, 1]) for (const fx of [.16, .1, -.12, -.2]) smallTurret(b, L * fx, dk(L * fx), s * B * .37, B * .25, s > 0 ? -.5 * Math.sign(fx) - (fx < 0 ? Math.PI : 0) + 0 : .5 * Math.sign(fx) + (fx < 0 ? Math.PI : 0));
+  for (const g of o.secondaries || []) for (const s of [-1, 1]) smallTurret(b, X(g.x), (g.up ? d0 + l1 : dk(X(g.x))), s * B * g.z, m(g.size || 4.6), s > 0 ? -g.yaw : g.yaw);
+  for (const g of o.casemates || []) for (const s of [-1, 1]) gun(b, X(g), d0 + l1 * .5, s * B * o.deck1.w * .5, m(5.5), m(.16), s > 0 ? -1.1 : 1.1, .05);
   for (const s of [-1, 1]){
-    for (const fx of [-.02, .03, -.08]) aa(b, L * fx, d0 + l1 + l2, s * B * .22, B * .15, s > 0 ? -1.4 : 1.4);
-    for (const fx of [.24, -.25, -.4, .41]) aa(b, L * fx, dk(L * fx), s * Math.min(B * .34, h.beamAt(L * fx) * .7), B * .14, s > 0 ? -1.3 : 1.3);
+    for (const fx of o.aaUp) aa(b, X(fx), top01, s * B * o.deck2.w * .4, m(2.2), s > 0 ? -1.4 : 1.4);
+    for (const fx of o.aaDeck) aa(b, X(fx), dk(X(fx)), s * Math.min(B * .36, h.beamAt(X(fx)) * .72), m(2.2), s > 0 ? -1.3 : 1.3);
   }
-  // stern: aircraft crane or depth-charge racks, ensign staff
+  for (const tx2 of o.tubes || []){ // torpedo tubes on a training mount
+    b.cyl('dark', m(2.4), m(2.4), m(.5), X(tx2), top01 - l2, 0, 0, 0, 10);
+    for (let k = 0; k < o.tubeCount; k++) b.cyl('steel', m(.32), m(.32), m(7.2), X(tx2), top01 - l2 + m(.9) - m(3.6), (k - (o.tubeCount - 1) / 2) * m(.72), 0, Math.PI / 2, 8);
+  }
+  // stern: aircraft crane and catapult, or depth-charge racks; ensign staff
   if (o.crane){
-    b.rod('steel', B * .03, -L * .455, dk(-L * .455), 0, -L * .455, dk(-L * .455) + B * .5, 0, 6);
-    b.rod('steel', B * .022, -L * .455, dk(-L * .455) + B * .5, 0, -L * .40, dk(-L * .4) + B * .72, 0, 5);
-    b.box('dark', L * .07, B * .04, B * .08, -L * .42, dk(-L * .42));
-  } else for (const s of [-1, 1]) for (let k = 0; k < 4; k++) b.cyl('dark', B * .05, B * .05, B * .12, -L * (.44 + k * .008), dk(-L * .44) + B * .02, s * B * .16, Math.PI / 2, 0, 8);
-  b.rod('dark', .025, -L * .492, dk(-L * .49), 0, -L * .5, dk(-L * .49) + B * .4, 0, 4);
-  if (o.tubes) for (const fx of [-.03, -.26]){ b.cyl('dark', B * .2, B * .2, B * .05, L * fx, dk(L * fx), 0, 0, 0, 10); for (const z of [-.12, 0, .12]) b.cyl('steel', B * .045, B * .045, B * .8, L * fx - 0, dk(L * fx) + B * .1 - B * .4, B * z, 0, Math.PI / 2, 8); }
-  const g = b.build(); g.userData = { funnels, L, B, deck: d0 }; return g;
+    const cx = X(o.crane);
+    b.rod('steel', m(.45), cx, dk(cx), 0, cx, dk(cx) + m(9), 0, 6); b.rod('steel', m(.3), cx, dk(cx) + m(9), 0, cx + m(9), dk(cx) + m(12), 0, 5);
+    b.box('dark', m(18), m(.6), m(1.6), cx + m(13), dk(cx) + m(1.2));
+  } else for (const s of [-1, 1]) for (let k = 0; k < 5; k++) b.cyl('dark', m(.35), m(.35), m(1), X(-.455) - k * m(.75), dk(X(-.455)) + m(.2), s * B * .2, Math.PI / 2, 0, 8);
+  b.rod('dark', m(.12), X(-.493), dk(X(-.49)), 0, X(-.5), dk(X(-.49)) + m(5), 0, 4);
+  const g = b.build(); g.userData = { funnels, L, B, deck: d0 + m(1) }; return g;
 }
 
-/* ---------- aircraft carrier ---------- */
+/* ---------- aircraft carrier: Essex class ---------- */
 function aircraft(b, x, y, z, s, yaw){
   const c = Math.cos(yaw), sn = Math.sin(yaw), P = (lx, lz) => [x + lx * c + lz * sn, z - lx * sn + lz * c];
   let p = P(0, 0); b.add('plane', new THREE.CapsuleGeometry(s * .07, s * .62, 3, 8), p[0], y + s * .13, p[1], 0, yaw, Math.PI / 2);
@@ -320,74 +340,112 @@ function aircraft(b, x, y, z, s, yaw){
   p = P(s * .38, 0); b.cyl('dark', s * .12, s * .12, s * .01, p[0], y + s * .125, p[1], 0, Math.PI / 2, 10);
   p = P(s * .14, 0); b.box('glow', s * .08, s * .03, s * .06, p[0], y + s * .2, p[1], yaw);
 }
-function carrier(L, B){
-  const b = new Builder(), h = hullLoft(L, B, B * .5, B * .46, { sheerBow: B * .1, sheerStern: 0, transom: .7, par: .12, bowPow: 1.7, flare: .9, rake: B * .5 });
+function carrier(c){
+  const L = m(c.L), B = m(c.B), b = new Builder(), funnels = [];
+  const main = m(7.9), top = m(16.2), dkW = m(33), dkL = m(262);          // hangar deck and flight deck above the waterline
+  const h = hullLoft(L, B, m(c.D), main, { sheerBow: m(1.2), sheerStern: 0, transom: .62, par: .1, bowPow: 1.7, flare: .9, rake: m(5) });
   b.raw('hull', h.hull); b.raw('flight', h.deck);
-  const fb = B * .46, hang = B * .56, top = fb + hang + B * .06, funnels = [];
-  b.box('hull', L * .86, hang, B * .9, -L * .02, fb);
+  const hang = top - main - m(.5);
+  b.box('hull', L * .86, hang, B * .96, -L * .015, main);
   for (const s of [-1, 1]){
-    for (let k = 0; k < 9; k++) b.box('dark', L * .045, hang * .42, .08, -L * .38 + k * L * .088, fb + hang * .3, s * B * .452);
-    b.windows(-L * .02, fb + hang * .86, s * B * .453, L * .8, 30, true, .07);
-    // gallery sponsons with anti-aircraft mounts
-    for (const fx of [.3, .16, -.06, -.22, -.36]){ b.box('steel', L * .06, B * .04, B * .2, L * fx, top - B * .2, s * B * .7); b.railBox(L * fx, s * B * .7, L * .06, B * .2, top - B * .16, .22); aa(b, L * fx, top - B * .16, s * B * .72, B * .14, s > 0 ? -1.3 : 1.3); }
+    for (let k = 0; k < 10; k++) b.box('dark', m(11), hang * .62, .05, -L * .39 + k * L * .082, main + hang * .12, s * B * .482); // hangar roller doors
+    b.windows(-L * .015, main + hang * .9, s * (B * .48 + .014), L * .82, 44, true, m(.42));
+    for (const fx of [.34, .22, -.1, -.24, -.37]){ // gallery sponsons with anti-aircraft mounts
+      b.box('steel', m(9), m(.4), m(4), L * fx, top - m(2.6), s * (dkW / 2 + m(1.4))); b.railBox(L * fx, s * (dkW / 2 + m(1.4)), m(9), m(4), top - m(2.2), m(1.05));
+      aa(b, L * fx - m(2), top - m(2.2), s * (dkW / 2 + m(1.6)), m(2.4), s > 0 ? -1.3 : 1.3); aa(b, L * fx + m(2), top - m(2.2), s * (dkW / 2 + m(1.6)), m(2.4), s > 0 ? -1.3 : 1.3);
+    }
   }
-  // flight deck with rounded ends and painted markings
-  b.box('flight', L * .92, B * .06, B * 1.3, -L * .005, fb + hang);
-  b.cyl('flight', B * .65, B * .65, B * .06, L * .455, fb + hang, 0, 0, 0, 20, .7, 1); b.cyl('flight', B * .65, B * .65, B * .06, -L * .465, fb + hang, 0, 0, 0, 20, .5, 1);
-  for (let k = 0; k < 15; k++) b.box('white', L * .034, .035, B * .04, (k - 7) * L * .06, top);
-  for (const s of [-1, 1]) b.box('white', L * .9, .035, B * .022, 0, top, s * B * .6);
-  b.box('white', L * .008, .035, B * 1.16, L * .43, top); b.box('white', L * .008, .035, B * 1.16, -L * .44, top);
-  for (const ex of [.22, -.2]){ for (const s of [-1, 1]){ b.box('dark', L * .1, .04, .05, L * ex, top, s * B * .3); b.box('dark', .05, .04, B * .6, L * ex + s * L * .05, top); } }
-  for (let k = 0; k < 6; k++) b.box('dark', .04, .05, B * 1.1, -L * (.27 + k * .022), top);
-  // island: stacked bridges, raked funnel, lattice mast and radar
-  const ix = L * .07, iz = B * .5;
-  b.box('steel', L * .15, B * .34, B * .22, ix, top, iz); b.box('steel', L * .11, B * .22, B * .2, ix + L * .01, top + B * .34, iz); b.box('steel', L * .07, B * .18, B * .18, ix + L * .02, top + B * .56, iz);
-  b.railBox(ix, iz, L * .15, B * .22, top + B * .34, .22); b.railBox(ix + L * .01, iz, L * .11, B * .2, top + B * .56, .22);
-  b.windows(ix + L * .02, top + B * .66, iz - B * .092, L * .06, 6, true, .08); b.windows(ix + L * .02 + L * .036, top + B * .66, iz, B * .16, 3, false, .08);
-  b.windows(ix + L * .01, top + B * .45, iz - B * .102, L * .1, 8, true, .08);
-  b.cyl('steel', B * .1, B * .13, B * .55, ix - L * .05, top + B * .3, iz, 0, .16, 14, 1.4, .8); b.cyl('dark', B * .105, B * .1, B * .07, ix - L * .05 - B * .09, top + B * .82, iz, 0, .16, 14, 1.4, .8);
-  funnels.push([ix - L * .05 - B * .12, top + B * .9, iz]);
-  b.rod('dark', B * .028, ix + L * .02, top + B * .74, iz, ix + L * .02, top + B * 1.5, iz, 6);
-  for (const s of [-1, 1]) b.rod('dark', B * .016, ix + L * .02 + s * B * .14, top + B * .74, iz, ix + L * .02, top + B * 1.25, iz, 4);
-  b.radar(ix + L * .02, top + B * 1.18, iz, B * .5, B * .28); b.box('glow', .06, .06, .06, ix + L * .02, top + B * 1.5, iz);
+  // flight deck: 262 x 33 m, rounded ends, painted markings, arrestor wires, lifts
+  b.box('flight', dkL - dkW * .5, m(.5), dkW, -m(.8), top - m(.5));
+  b.cyl('flight', dkW / 2, dkW / 2, m(.5), dkL / 2 - dkW * .28 - m(.8), top - m(.5), 0, 0, 0, 24, .55, 1); b.cyl('flight', dkW / 2, dkW / 2, m(.5), -dkL / 2 + dkW * .28 - m(.8), top - m(.5), 0, 0, 0, 24, .55, 1);
+  b.box('flight', m(18), m(.5), m(11), -m(6), top - m(.5), -(dkW / 2 + m(5.5)));  // deck-edge lift, port side
+  for (let k = 0; k < 19; k++) b.box('white', m(7), .02, m(.6), (k - 9) * m(13), top);
+  for (const s of [-1, 1]) b.box('white', dkL * .9, .02, m(.45), 0, top, s * (dkW / 2 - m(1.5)));
+  for (const ex of [.2, -.22]){ for (const s of [-1, 1]){ b.box('dark', m(14), .025, m(.3), L * ex, top, s * m(6.5)); b.box('dark', m(.3), .025, m(13), L * ex + s * m(7), top); } }
+  for (let k = 0; k < 9; k++) b.box('dark', m(.25), .03, dkW * .86, -L * (.2 + k * .024), top);
+  // island, starboard: stacked bridges, the stack, tripod mast and radar; twin 5-inch mounts fore and aft of it
+  const ix = L * .07, iz = dkW / 2 - m(1.2);
+  b.box('steel', m(34), m(4.6), m(5.4), ix, top, iz); b.box('steel', m(22), m(3.4), m(5), ix + m(3), top + m(4.6), iz); b.box('steel', m(13), m(3), m(4.6), ix + m(6.5), top + m(8), iz);
+  b.railBox(ix, iz, m(34), m(5.4), top + m(4.6), m(1.05)); b.railBox(ix + m(3), iz, m(22), m(5), top + m(8), m(1.05));
+  b.windows(ix + m(6.5), top + m(9.6), iz - m(2.32), m(12), 9, true, m(.42)); b.windows(ix + m(13.02), top + m(9.6), iz, m(4), 4, false, m(.42)); b.windows(ix + m(3), top + m(6.4), iz - m(2.52), m(20), 12, true, m(.42));
+  b.cyl('steel', m(2.6), m(3.1), m(11), ix - m(7), top + m(4.6), iz, 0, .12, 14, 1.9, 1); b.cyl('dark', m(2.7), m(2.6), m(1.2), ix - m(7.7), top + m(15), iz, 0, .12, 14, 1.9, 1);
+  funnels.push([ix - m(8.6), top + m(17), iz]);
+  const mastTop = m(46);
+  b.rod('dark', m(.4), ix + m(6.5), top + m(11), iz, ix + m(6.5), mastTop, iz, 6);
+  for (const s of [-1, 1]) b.rod('dark', m(.24), ix + m(6.5) + s * m(3.4), top + m(11), iz, ix + m(6.5), mastTop * .86, iz, 4);
+  b.radar(ix + m(6.5), mastTop * .8, iz, m(7), m(4)); b.rod('dark', m(.14), ix + m(6.5), mastTop * .9, iz - m(5), ix + m(6.5), mastTop * .9, iz + m(5), 4); b.box('glow', .05, .05, .05, ix + m(6.5), mastTop, iz);
+  for (const t of [[.2, 0], [.168, 2.6], [-.035, 2.6], [-.068, 0]]){
+    if (t[1]) b.cyl('steel', m(2.3), m(2.5), m(t[1]), L * t[0], top, iz - m(.4), 0, 0, 0, 12);
+    smallTurret(b, L * t[0], top + m(t[1]), iz - m(.4), m(4.8), t[0] > 0 ? 0 : Math.PI);
+  }
   // air group spotted aft, wings overlapping
-  for (let k = 0; k < 10; k++) aircraft(b, -L * (.14 + .034 * k), top, (k % 2 ? 1 : -1) * B * .27, B * .62, (k % 2 ? -.35 : .35));
-  aircraft(b, L * .2, top, -B * .08, B * .62, 0);
-  deckRails(b, h, L, .38, .47);
+  const ws = m(13) / 1.05;
+  for (let k = 0; k < 14; k++) aircraft(b, -L * (.13 + .026 * k), top, (k % 2 ? 1 : -1) * m(7.5), ws, k % 2 ? -.3 : .3);
+  aircraft(b, L * .25, top, -m(3), ws, 0);
+  deckRails(b, h, L, .4, .47);
   const g = b.build(); g.userData = { funnels, L, B, deck: top }; return g;
 }
 
-/* ---------- submarine ---------- */
-function submarine(L, B){
-  const b = new Builder(), r = B / 2, pts = [];
-  for (let k = 0; k <= 24; k++){ const u = k / 24, x = (u - .5) * L; pts.push(new THREE.Vector2(r * Math.pow(Math.sin(Math.PI * Math.pow(u, .8)), .55) * (u < .12 ? .55 + u * 3.75 : 1) + .01, x)); }
-  b.add('sub', new THREE.LatheGeometry(pts, 20), 0, -B * .16, 0, 0, 0, -Math.PI / 2, 1, 1, 1);
-  b.box('sub', L * .74, B * .12, B * .46, L * .02, B * .28); b.box('dark', L * .74, .03, B * .4, L * .02, B * .4);
-  for (const s of [-1, 1]) for (let k = 0; k < 22; k++) b.box('dark', L * .016, B * .035, .03, -L * .32 + k * L * .031, B * .31, s * B * .232);
-  // sail with lit bridge, planes, periscopes and snorkel
-  const sx = L * .07;
-  b.cyl('sub', B * .16, B * .19, B * .62, sx, B * .4, 0, 0, 0, 16, 3.2, 1); b.box('sub', L * .1, B * .1, B * .2, sx + L * .01, B * 1.0);
-  b.windows(sx + L * .065, B * .82, 0, B * .22, 3, false, .07);
-  for (const s of [-1, 1]) b.box('sub', L * .045, B * .03, B * .34, sx + L * .02, B * .72, s * B * .3);
-  b.rod('dark', B * .022, sx, B * 1.0, 0, sx, B * 1.55, 0, 6); b.rod('dark', B * .018, sx - L * .02, B * 1.0, 0, sx - L * .02, B * 1.38, 0, 6); b.rod('dark', B * .035, sx + L * .03, B * 1.0, 0, sx + L * .03, B * 1.28, 0, 6);
-  b.railBox(sx + L * .01, 0, L * .09, B * .2, B * 1.1, .2);
-  // deck gun, bow planes, stern fins and rudder, jumping wire
-  b.cyl('dark', B * .1, B * .12, B * .1, L * .22, B * .4, 0, 0, 0, 10); b.box('steel', B * .22, B * .16, B * .16, L * .22, B * .5); gun(b, L * .22 + B * .1, B * .6, 0, B * .7, B * .03, 0, .12);
-  for (const s of [-1, 1]){ b.box('sub', L * .04, B * .03, B * .4, L * .4, B * .0, s * B * .42); b.box('sub', L * .05, B * .03, B * .44, -L * .44, -B * .05, s * B * .3); }
-  b.box('sub', L * .05, B * .5, B * .03, -L * .455, -B * .05);
-  b.rod('dark', .015, L * .47, B * .3, 0, sx + L * .03, B * 1.28, 0, 3); b.rod('dark', .015, sx - L * .02, B * 1.38, 0, -L * .44, B * .35, 0, 3);
-  for (let k = 0; k < 16; k++){ const x0 = -L * .33 + k * L * .044; if (Math.abs(x0 - sx) < L * .09) continue; for (const s of [-1, 1]) b.rail(x0, s * B * .2, x0 + L * .044, s * B * .2, B * .4, .26); }
-  const g = b.build(); g.userData = { funnels: [], L, B, deck: B * .4 }; return g;
+/* ---------- submarine: I-400 class, with its aircraft hangar and offset conning tower ---------- */
+function submarine(c){
+  const L = m(c.L), B = m(c.B), b = new Builder(), deck = m(3.4);
+  const h = hullLoft(L, B, m(c.D), deck, { sheerBow: m(1.6), sheerStern: 0, transom: .12, par: 0, bowPow: 1.9, flare: .15, rake: m(2), paint: [.16, .18, .2], red: [.07, .075, .08] });
+  b.tint = [.2, .22, .25]; b.raw('hull', h.hull); b.raw('dark', h.deck);
+  for (const s of [-1, 1]) for (let k = 0; k < 34; k++) b.box('dark', m(1.6), m(.45), .03, -L * .4 + k * L * .024, deck - m(.9), s * (h.beamAt(-L * .4 + k * L * .024) + .006)); // limber holes
+  // hangar tube: 31 m long, with its door facing the catapult
+  const hx = -L * .03, hr = m(2.1), hl = m(31), hz = m(.6);
+  b.cyl('sub', hr, hr, hl, hx, deck + hr * .9 - hl / 2, hz, 0, Math.PI / 2, 18);
+  b.add('sub', new THREE.SphereGeometry(hr, 16, 10), hx + hl / 2, deck + hr * .9, hz, 0, 0, 0, .55, 1, 1);
+  b.box('sub', hl * .96, hr * .9, hr * 2.2, hx, deck, hz);
+  b.box('dark', m(26), m(.35), m(1.6), hx + hl / 2 + m(14.5), deck, hz);                    // catapult track
+  // conning tower, offset to port over the hangar
+  const sx = hx + m(1), sz = hz - m(2.2), st = deck + hr * 1.9;
+  b.cyl('sub', m(1.9), m(2.2), m(6.2), sx, st - m(1.2), sz, 0, 0, 16, 3.3, 1); b.box('sub', m(9), m(.9), m(3.2), sx + m(.6), st + m(5), sz);
+  b.windows(sx + m(6.3), st + m(3.6), sz, m(2.6), 3, false, m(.4));
+  for (const s of [-1, 1]) b.box('sub', m(4.5), m(.3), m(3.4), sx + m(2), st + m(1.4), sz + s * m(3));
+  b.rod('dark', m(.22), sx, st + m(5), sz, sx, st + m(11), sz, 6); b.rod('dark', m(.18), sx - m(2.2), st + m(5), sz, sx - m(2.2), st + m(9.5), sz, 6); b.rod('dark', m(.35), sx + m(3), st + m(5), sz, sx + m(3), st + m(8), sz, 6);
+  b.railBox(sx + m(.6), sz, m(8.6), m(3), st + m(5.9), m(1));
+  // triple 25 mm mounts along the hangar top, 14 cm deck gun aft, crane forward
+  for (const fx of [-.14, -.05, .06]) aa(b, L * fx, deck + hr * 1.9, hz + m(.8), m(2.2), .4);
+  const gx = -L * .29;
+  b.cyl('dark', m(1.3), m(1.5), m(.9), gx, deck, 0, 0, 0, 10); b.box('steel', m(2.4), m(1.7), m(1.9), gx, deck + m(.9)); gun(b, gx - m(1), deck + m(1.9), 0, m(5.6), m(.17), Math.PI, .1);
+  b.rod('steel', m(.3), L * .2, deck, -m(3.4), L * .2, deck + m(1.2), -m(3.4), 5); b.rod('steel', m(.22), L * .2, deck + m(1.2), -m(3.4), L * .2 + m(11), deck + m(1.6), -m(3.4), 5);
+  for (const s of [-1, 1]){ b.box('sub', m(5), m(.3), m(4.6), L * .41, m(.3), s * m(4.4)); b.box('sub', m(5.5), m(.3), m(4.6), -L * .45, -m(.4), s * m(3.6)); }
+  b.box('sub', m(5.5), m(5), m(.3), -L * .463, -m(.8));
+  b.rod('dark', .012, L * .47, deck + m(.4), 0, sx + m(3), st + m(8), sz, 3); b.rod('dark', .012, sx - m(2.2), st + m(9.5), sz, -L * .44, deck + m(.4), 0, 3); // jumping wire
+  for (let k = 0; k < 20; k++){ const x0 = -L * .42 + k * L * .044; for (const s of [-1, 1]) b.rail(x0, s * h.beamAt(x0) * .94, x0 + L * .044, s * h.beamAt(x0 + L * .044) * .94, deck, m(1)); }
+  const g = b.build(); g.userData = { funnels: [], L, B, deck: deck + m(1) }; return g;
 }
 
-export const DIMS = { carrier: [46, 7.6], dreadnought: [37, 6.6], cruiser: [27.5, 4.7], submarine: [26, 3.5], destroyer: [18, 3.2] };
 export function shipModel(id){
-  const [L, B] = DIMS[id];
-  if (id === 'carrier') return carrier(L, B);
-  if (id === 'submarine') return submarine(L, B);
-  if (id === 'dreadnought') return gunShip(L, B, { fwd: 2, aft: 2, n: 3, ts: .58, gap: .1, tiers: 6, funnels: 1, deck: 'deck', sec: true, boats: 2, crane: true, paint: [.43, .48, .55] });
-  if (id === 'cruiser') return gunShip(L, B, { fwd: 2, aft: 1, n: 2, ts: .52, gap: .115, tiers: 4, funnels: 2, deck: 'deck', sec: false, boats: 1, crane: true, paint: [.40, .45, .53] });
-  return gunShip(L, B, { fwd: 1, aft: 1, n: 2, ts: .46, gap: .1, tiers: 2, funnels: 2, deck: 'flight', sec: false, boats: 1, crane: false, tubes: true, paint: [.38, .43, .50] });
+  const c = CLASSES[id];
+  if (id === 'carrier') return carrier(c);
+  if (id === 'submarine') return submarine(c);
+  if (id === 'dreadnought') return gunShip(c, { // Nagato: four twin 41 cm turrets, pagoda foremast about 40 m above the water, one stack
+    free: 6.6, sheerBow: 2.6, sheerStern: .4, transom: .5, par: .06, bowPow: 1.55, flare: .6, rake: 7, paint: [.36, .42, .50], deck: 'deck',
+    turret: 10.6, barrels: 2, turrets: [{ x: .295 }, { x: .21, lift: 3.4 }, { x: -.2, lift: 3.4 }, { x: -.29 }],
+    deck1: { x: -.005, l: .36, w: .74, h: 2.8 }, deck2: { x: .005, l: .24, w: .52, h: 2.6 },
+    bridge: { x: .095, w: 11.5, tiers: 7, taper: .075, top: 37.5, finder: 10, radar: 6.4, aaTiers: [1, 3] }, foremast: 46, yard: 6,
+    funnels: [{ x: -.005, top: 24, w: 7, l: 10.5, rake: .1 }], boats: [-.06, -.1],
+    aft: { x: -.105, l: 7, h: 6.5, w: 7.5 }, mainmast: { x: -.075, top: 40 },
+    secondaries: [{ x: .03, z: .4, yaw: .5, up: true }, { x: -.065, z: .4, yaw: 2.6, up: true }], casemates: [.15, .12, .09, -.03, -.06, -.09, -.12],
+    aaUp: [.05, -.03, -.1], aaDeck: [.24, .36, -.25, -.4], crane: -.375 });
+  if (id === 'cruiser') return gunShip(c, { // Atlanta: three superfiring twin 5-inch mounts at each end, two raked stacks
+    free: 4.6, sheerBow: 3.6, sheerStern: .3, transom: .42, par: .04, bowPow: 1.5, flare: .7, rake: 6, paint: [.34, .40, .48], deck: 'flight',
+    turret: 5, barrels: 2, turrets: [{ x: .345 }, { x: .295, lift: 2.4 }, { x: .245, lift: 4.8 }, { x: -.225, lift: 4.8 }, { x: -.275, lift: 2.4 }, { x: -.325 }],
+    deck1: { x: .005, l: .42, w: .72, h: 2.4 }, deck2: { x: .04, l: .26, w: .5, h: 2.4 },
+    bridge: { x: .165, w: 7, tiers: 3, taper: .1, top: 17, finder: 5.5, radar: 4, aaTiers: [] }, foremast: 31, yard: 4,
+    funnels: [{ x: .075, top: 17.5, w: 4, l: 6, rake: .14 }, { x: -.02, top: 17, w: 4, l: 6, rake: .14 }], boats: [-.09],
+    aft: { x: -.16, l: 6, h: 4, w: 5 }, mainmast: { x: -.115, top: 27 },
+    secondaries: [{ x: -.105, z: .34, yaw: 1.57, up: false, size: 5 }],
+    aaUp: [.11, -.06], aaDeck: [.2, -.19, -.4], tubes: [.02], tubeCount: 4 });
+  return gunShip(c, { // Fletcher: five single 5-inch mounts, two stacks, two banks of torpedo tubes, flush deck
+    free: 3.3, sheerBow: 3.4, sheerStern: 0, transom: .4, par: .02, bowPow: 1.45, flare: .7, rake: 5, paint: [.33, .38, .46], deck: 'flight',
+    turret: 3.8, barrels: 1, turrets: [{ x: .34 }, { x: .265, lift: 2.4 }, { x: -.17, lift: 2.4 }, { x: -.285, lift: 2.4 }, { x: -.375 }],
+    deck1: { x: .02, l: .44, w: .62, h: 2.4 }, deck2: { x: .125, l: .14, w: .5, h: 2.3 },
+    bridge: { x: .18, w: 6, tiers: 2, taper: .1, top: 14, finder: 4.5, radar: 3.2, aaTiers: [] }, foremast: 27, yard: 3.4,
+    funnels: [{ x: .075, top: 13.6, w: 3, l: 4.6, rake: .1 }, { x: -.04, top: 13.3, w: 3, l: 4.6, rake: .1 }], boats: [.01],
+    aft: { x: -.225, l: 5, h: 2.4, w: 4.4 }, mainmast: { x: -.12, top: 15 },
+    aaUp: [.14], aaDeck: [.21, -.1, -.33], tubes: [.02, -.095], tubeCount: 5 });
 }
-
 export function planeModel(){ const b = new Builder(); aircraft(b, 0, 0, 0, 3.4, 0); return b.build(); }

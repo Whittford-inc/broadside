@@ -2,6 +2,7 @@
 import {
 	Color,
 	FrontSide,
+	LinearMipmapLinearFilter,
 	Matrix4,
 	Mesh,
 	PerspectiveCamera,
@@ -16,7 +17,9 @@ import {
 } from 'three';
 
 // [dirX, dirZ, wavelength, amplitude]. Shared by the GPU surface and by waveHeight() so ships ride the same water.
-export const WAVES = [[1, .28, 118, .95], [.55, 1, 71, .62], [-.45, 1, 43, .34], [1, -.6, 27, .17], [.15, 1, 170, .8]];
+// One unit is 5.74 m (see ships.js), so this is a long 400 m swell of about 1.5 m with shorter wind waves on top.
+// The last three are wind chop: short, steep and crossing the swell, which is what stops the surface reading as glass.
+export const WAVES = [[1, .28, 46, .42], [.55, 1, 28, .30], [-.45, 1, 16, .17], [1, -.6, 9.5, .09], [.15, 1, 72, .34], [.8, .55, 6.2, .05], [-.25, 1, 4.1, .03], [1, .05, 2.9, .018]];
 const G = 13;
 export const waveClock = { value: 0 };
 export function waveHeight(x, z, t = waveClock.value){
@@ -26,9 +29,10 @@ export function waveHeight(x, z, t = waveClock.value){
 }
 const f = n => n.toFixed(5);
 export const WAVE_GLSL = `
-  float waveSum(vec2 p, float t, out vec2 slope, out vec2 push){
-    float h = 0.; slope = vec2(0.); push = vec2(0.);
-    ${WAVES.map(w => { const l = Math.hypot(w[0], w[1]), k = 6.28318 / w[2]; return `{ vec2 d = vec2(${f(w[0] / l)}, ${f(w[1] / l)}); float ph = ${f(k)} * dot(d, p) - ${f(Math.sqrt(G * k))} * t; float s = sin(ph), c = cos(ph); h += ${f(w[3])} * s; slope += d * (${f(w[3] * k)} * c); push -= d * (${f(w[3] * .7)} * c); }`; }).join('\n    ')}
+  // cs is the spacing of the mesh at this point: a wave shorter than a few cells cannot be drawn by that mesh, so it is faded out there
+  float waveSum(vec2 p, float t, float cs, out vec2 slope, out vec2 push){
+    float h = 0.; slope = vec2(0.); push = vec2(0.); cs = max(cs, 0.001);
+    ${WAVES.map(w => { const l = Math.hypot(w[0], w[1]), k = 6.28318 / w[2]; return `{ vec2 d = vec2(${f(w[0] / l)}, ${f(w[1] / l)}); float ph = ${f(k)} * dot(d, p) - ${f(Math.sqrt(G * k))} * t; float a = smoothstep(cs * 2.5, cs * 6.0, ${f(w[2])}); float s = sin(ph), c = cos(ph); h += a * ${f(w[3])} * s; slope += d * (a * ${f(w[3] * k)} * c); push -= d * (a * ${f(w[3] * .7)} * c); }`; }).join('\n    ')}
     return h;
   }`;
 const AMP = WAVES.reduce((a, w) => a + w[3], 0);
@@ -84,7 +88,7 @@ class Water extends Mesh {
 
 		const mirrorCamera = new PerspectiveCamera();
 
-		const renderTarget = new WebGLRenderTarget( textureWidth, textureHeight );
+		const renderTarget = new WebGLRenderTarget( textureWidth, textureHeight, { generateMipmaps: true, minFilter: LinearMipmapLinearFilter } ); // mips let rough water read a blurred sky
 
 		const mirrorShader = {
 
@@ -115,6 +119,7 @@ class Water extends Mesh {
 				uniform float time;
 				uniform float waveTime;
 				uniform vec2 waveFocus;
+				attribute float aCell;
 
 				varying vec4 mirrorCoord;
 				varying vec4 worldPosition;
@@ -127,13 +132,15 @@ class Water extends Mesh {
 				#include <logdepthbuf_pars_vertex>
 
 				void main() {
+					// geometry clipmap: every ring of the mesh snaps to its own grid under the camera, so the
+					// vertices never slide across the waves while the fine rings stay centred on the view
 					vec4 wp = modelMatrix * vec4( position, 1.0 );
+					wp.xz += floor( waveFocus / ( 2.0 * aCell ) + 0.5 ) * ( 2.0 * aCell );
 					mirrorCoord = textureMatrix * wp;
-					float fade = 1.0 - smoothstep( 420.0, 1300.0, length( wp.xz - waveFocus ) );
 					vec2 slope; vec2 push;
-					float h = waveSum( wp.xz, waveTime, slope, push );
-					wp.y += h * fade; wp.xz += push * fade;
-					vWave = vec3( slope * fade, h * fade / ${ f( AMP ) } );
+					float h = waveSum( wp.xz, waveTime, aCell, slope, push );
+					wp.y += h - log2( aCell ) * 0.015; wp.xz += push;
+					vWave = vec3( slope, h / ${ f( AMP ) } );
 					worldPosition = wp;
 					vec4 mvPosition = viewMatrix * wp;
 					gl_Position = projectionMatrix * mvPosition;
@@ -192,35 +199,53 @@ class Water extends Mesh {
 				void main() {
 
 					#include <logdepthbuf_fragment>
-					vec4 noise = getNoise( worldPosition.xz * size );
-					vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) + vec3( -vWave.x, 0.0, -vWave.y ) * 2.2 );
+					vec3 worldToEye = eye-worldPosition.xyz;
+					vec3 eyeDirection = normalize( worldToEye );
+					float distance = length(worldToEye);
+
+					// wind ripples in four sizes. Each fades out where it would be smaller than a pixel, and what
+					// fades is handed to "rough": far water is not smoother, its detail is just too small to see,
+					// so it reflects a blurred, darker sky instead of a mirror image
+					vec2 q = worldPosition.xz;
+					float f1 = 1.0 - smoothstep( 500.0, 1500.0, distance ), f2 = 1.0 - smoothstep( 170.0, 520.0, distance );
+					float f3 = 1.0 - smoothstep( 55.0, 190.0, distance ), f4 = 1.0 - smoothstep( 18.0, 70.0, distance );
+					vec2 rip = ( texture2D( normalSampler, q / 37.0 + vec2( time / 23.0, time / 37.0 ) ).rg - 0.5 ) * 0.55 * f1
+						+ ( texture2D( normalSampler, q / 14.3 - vec2( time / 19.0, -time / 27.0 ) ).rg - 0.5 ) * 0.50 * f2
+						+ ( texture2D( normalSampler, q.yx / 5.1 + vec2( -time / 13.0, time / 17.0 ) ).rg - 0.5 ) * 0.42 * f3
+						+ ( texture2D( normalSampler, q / 1.9 + vec2( time / 9.0, time / 7.0 ) ).rg - 0.5 ) * 0.34 * f4;
+					float rough = 0.10 + 0.22 * ( 1.0 - f1 ) + 0.24 * ( 1.0 - f2 ) + 0.22 * ( 1.0 - f3 ) + 0.16 * ( 1.0 - f4 );
+					vec3 surfaceNormal = normalize( vec3( -vWave.x * 1.5 - rip.x * 2.0, 1.0, -vWave.y * 1.5 - rip.y * 2.0 ) );
 
 					vec3 diffuseLight = vec3(0.0);
 					vec3 specularLight = vec3(0.0);
+					sunLight( surfaceNormal, eyeDirection, mix( 260.0, 36.0, rough ), mix( 3.2, 0.9, rough ), 0.5, diffuseLight, specularLight );
 
-					vec3 worldToEye = eye-worldPosition.xyz;
-					vec3 eyeDirection = normalize( worldToEye );
-					sunLight( surfaceNormal, eyeDirection, 100.0, 2.0, 0.5, diffuseLight, specularLight );
-
-					float distance = length(worldToEye);
-
-					vec2 distortion = surfaceNormal.xz * ( 0.001 + 1.0 / distance ) * distortionScale;
-					vec3 reflectionSample = vec3( texture2D( mirrorSampler, mirrorCoord.xy / mirrorCoord.w + distortion ) );
+					// reflections on a sea smear downwards far more than sideways
+					vec2 distortion = surfaceNormal.xz * ( 0.004 + 1.0 / distance ) * distortionScale * vec2( 1.0, 2.6 );
+					vec3 reflectionSample = vec3( texture2D( mirrorSampler, mirrorCoord.xy / mirrorCoord.w + distortion, 0.6 + rough * 5.0 ) );
 
 					float theta = max( dot( eyeDirection, surfaceNormal ), 0.0 );
-					float rf0 = 0.08; // Broadside: lower base reflectance so the sea keeps its own deep blue
-					float reflectance = rf0 + ( 1.0 - rf0 ) * pow( ( 1.0 - theta ), 5.0 );
-					vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor;
-					vec3 albedo = mix( ( sunColor * diffuseLight * 0.3 + scatter ) * getShadowMask(), ( vec3( 0.1 ) + reflectionSample * 0.9 + reflectionSample * specularLight ), reflectance);
-					vec3 outgoingLight = albedo;
-					// light glowing through the wave tops, then foam breaking on the crests and streaking down their backs
+					float rf0 = 0.02;
+					// a ruffled sea never reaches a full mirror at the horizon: the facets tilted toward you reflect less
+					float reflectance = min( rf0 + ( 1.0 - rf0 ) * pow( 1.0 - theta, 5.0 ), 0.80 - 0.36 * rough );
 					float crest = smoothstep( 0.05, 0.85, vWave.z );
-					outgoingLight += vec3( 0.02, 0.30, 0.30 ) * crest * crest * ( 1.0 - reflectance ) * 0.55;
+					float shade = getShadowMask();
+					// the water itself: near-black navy seen along the surface, clearer blue-green where you look down into a wave face
+					vec3 deep = vec3( 0.006, 0.030, 0.062 );
+					vec3 body = mix( deep, waterColor * 0.42, theta * theta ) + waterColor * 0.20 * crest;
+					body *= 0.55 + 0.45 * shade; body += sunColor * diffuseLight * 0.045 * shade;
+					vec3 outgoingLight = mix( body, reflectionSample * ( 0.94 + 0.3 * specularLight ), reflectance ) + sunColor * specularLight * 0.9 * shade;
+					// light coming through thin wave tops, strongest when you look toward the sun
+					float toSun = pow( max( dot( -eyeDirection.xz, normalize( sunDirection.xz ) ), 0.0 ), 2.0 );
+					outgoingLight += vec3( 0.02, 0.36, 0.33 ) * crest * crest * ( 1.0 - reflectance ) * ( 0.35 + 0.9 * toSun );
+					// light glowing through the wave tops, then foam breaking on the crests and streaking down their backs
 					float fn = texture2D( normalSampler, worldPosition.xz * 0.021 + vec2( time * 0.011, time * 0.007 ) ).r
 						* texture2D( normalSampler, worldPosition.xz * 0.063 - vec2( time * 0.013, -time * 0.009 ) ).g * 4.0;
-					float foam = smoothstep( 0.30, 0.85, vWave.z + ( fn - 1.0 ) * 0.5 ) * smoothstep( 0.7, 1.2, fn + crest * 0.5 );
-					foam += smoothstep( 1.75, 2.3, fn + crest * 0.3 ) * 0.25;
-					vec3 foamColor = ( vec3( 0.62, 0.66, 0.74 ) + sunColor * diffuseLight * 0.25 + sunColor * 0.12 ) * ( 0.55 + 0.45 * getShadowMask() );
+					float steep = length( vWave.xy );
+					float lace = texture2D( normalSampler, worldPosition.xz * 0.31 + vec2( time * 0.02, -time * 0.016 ) ).r * texture2D( normalSampler, worldPosition.zx * 0.83 ).g * 4.0; // breaks the foam into lace
+					float foam = smoothstep( 0.36, 0.82, vWave.z + steep * 0.3 + ( fn - 1.0 ) * 0.5 ) * smoothstep( 0.6, 1.15, fn + crest * 0.5 ) * smoothstep( 0.45, 1.25, lace + crest * 0.55 );
+					foam += smoothstep( 1.8, 2.6, fn + crest * 0.5 ) * 0.16 * smoothstep( 0.7, 1.4, lace ); // old foam lying in streaks between the crests
+					vec3 foamColor = ( vec3( 0.62, 0.66, 0.74 ) + sunColor * diffuseLight * 0.25 + sunColor * 0.12 ) * ( 0.55 + 0.45 * shade );
 					outgoingLight = mix( outgoingLight, foamColor, clamp( foam, 0.0, 0.9 ) );
 					gl_FragColor = vec4( outgoingLight, alpha );
 

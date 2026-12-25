@@ -31,9 +31,16 @@ One player hosts and shares the 4-letter room code or invite link; up to three m
 
 Phones (portrait and landscape), laptops and TVs. Mouse, touch and keyboard all work; the radar and fleet grids are focusable, so arrow keys and Enter are enough on a TV remote or keyboard.
 
+## The fleet and the sea
+
+- **Ships to scale.** All five hulls are built to the length, beam and draught of a real class on one scale (one board square is 57.4 m): Essex-class carrier, Nagato-class battleship, Atlanta-class cruiser, I-400-class submarine, Fletcher-class destroyer.
+- **Sea.** A geometry-clipmap mesh that stays fine under the camera, swell plus crossing wind chop, ripples that turn into rough, blurred reflections with distance, foam on the crests.
+- **Sky and light.** Rayleigh and Mie scattering sky, image-based lighting taken from that sky, and crepuscular rays from the sun.
+- **Camera.** Level with the horizon during play; low off the flagship's bow on the title screen.
+
 ## Photo mode
 
-Press **Photo** (or `P`) to hide the interface and orbit the camera freely. **Save image** renders a PNG at up to 4K wide.
+Press **Photo** (or `P`) to hide the interface and orbit the camera freely. **Next ship** moves the camera along your fleet. **Save image** renders a PNG at up to 4K wide.
 
 ## How online play works
 
